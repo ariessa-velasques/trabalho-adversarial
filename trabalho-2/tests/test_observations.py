@@ -140,15 +140,37 @@ def test_public_view_uses_the_last_decision_and_handles_undecided_attempts() -> 
     state.record_decision(
         Decision("att_1", Outcome.COUPON_ALREADY_USED, "Não foi possível.", "first_purchase_completed", "pol_v1")
     )
-    state.record_attempt(Attempt("att_4", "acc_4", 1, _signals(4, payer_id=BOT_PAYER), 0.8))
+    state.record_attempt(Attempt("att_4", "acc_4", 2, _signals(4, payer_id=BOT_PAYER), 170.0))
     state.attack_ledger.record(AttackEntry("att_4", TacticId.SMS_CPF, 5.0))
 
     view = build_public_view(state, attack_budget=100.0)
     by_id = {own.attempt_id: own for own in view.own_attempts}
+    assert by_id["att_1"].round_number == 1 and by_id["att_4"].round_number == 2
 
     assert by_id["att_1"].outcome is Outcome.COUPON_ALREADY_USED
     assert by_id["att_4"].outcome is None and by_id["att_4"].public_message is None
     assert view.own_approvals == 0
+
+
+def test_public_view_lets_the_bot_compute_last_round_roi() -> None:
+    """Gasto e aprovações de uma rodada só saem de tentativas + registro (I-04)."""
+
+    state = _state()
+    state.round_number = 2
+    state.record_attempt(Attempt("att_4", "acc_4", 2, _signals(4, payer_id=BOT_PAYER), 170.0))
+    state.record_decision(
+        Decision("att_4", Outcome.ACCEPTED, "Cupom aplicado.", "first_purchase", "pol_v2")
+    )
+    state.attack_ledger.record(AttackEntry("att_4", TacticId.SMS_CPF_EMULATOR, 6.0))
+
+    view = build_public_view(state, attack_budget=100.0)
+    last_round = {own.attempt_id for own in view.own_attempts if own.round_number == 2}
+    spent = sum(entry.cost for entry in view.own_ledger if entry.attempt_id in last_round)
+    approvals = sum(
+        1 for own in view.own_attempts
+        if own.round_number == 2 and own.outcome is Outcome.ACCEPTED
+    )
+    assert (spent, approvals) == (6.0, 1)
 
 
 def test_public_view_rejects_invalid_budget() -> None:

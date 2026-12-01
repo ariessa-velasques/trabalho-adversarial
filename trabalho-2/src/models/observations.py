@@ -44,14 +44,16 @@ from models.enums import EventType, Label, Outcome
 
 @dataclass(frozen=True)
 class OwnAttempt:
-    """Tentativa do bot como ele a enxerga: conta e resposta pública.
+    """Tentativa do bot como ele a enxerga: rodada, conta e resposta pública.
 
+    ``round_number`` permite ao bot calcular o ROI só da última rodada.
     ``outcome`` e ``public_message`` ficam ``None`` enquanto a tentativa não
     tem decisão.
     """
 
     attempt_id: str
     account_id: str
+    round_number: int
     outcome: Outcome | None
     public_message: str | None
 
@@ -141,7 +143,9 @@ def build_public_view(state: SimulationState, *, attack_budget: float) -> Public
     (``budget.attack`` da configuração).
 
     Uma tentativa é do bot quando tem linha no registro de custo; aprovação
-    é tentativa com decisão corrente ``accepted``.
+    é tentativa com decisão corrente ``accepted``. Cada tentativa traz a
+    rodada, e a linha do registro tem o mesmo ``attempt_id``: o bot cruza os
+    dois para saber gasto e aprovações de uma rodada só.
     """
 
     _require_state(state)
@@ -164,6 +168,7 @@ def build_public_view(state: SimulationState, *, attack_budget: float) -> Public
             OwnAttempt(
                 attempt_id=attempt.attempt_id,
                 account_id=attempt.account_id,
+                round_number=attempt.round_number,
                 outcome=decision.outcome if decision else None,
                 public_message=decision.public_message if decision else None,
             )
