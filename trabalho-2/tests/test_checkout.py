@@ -25,14 +25,13 @@ from models.entities import (
     Decision,
     Order,
     Policy,
+    Signals,
     SimulationState,
 )
 from models.enums import (
     ContestationStatus,
     EventType,
     Outcome,
-    TacticId,
-    VerificationLevel,
 )
 from models.events import contestation_opened, contestation_reviewed
 from models.rules.coupon import reais_to_cents
@@ -82,22 +81,31 @@ class ScriptedEngine:
 
 
 def _policy() -> Policy:
-    """Política de linha de base B1, sem os controles da AM3."""
+    """Política de linha de base do recorte (B2, controles desligados)."""
 
-    return Policy(version="pol_v1", verification=VerificationLevel.B1)
+    return Policy(version="pol_v1")
 
 
 def _attempt(attempt_id: str = "att_001", account_id: str = "acc_001") -> Attempt:
-    """Tentativa de cadastro do bot: tática AM1, sinal de e-mail descartável."""
+    """Tentativa de cadastro com sinais tipados (sem tática: o motor não a vê)."""
 
     return Attempt(
         attempt_id=attempt_id,
         account_id=account_id,
         round_number=1,
-        tactic_id=TacticId.EMAIL_DISPOSABLE,
-        signals=frozenset({"disposable_email"}),
+        signals=SIGNALS,
         occurred_at=0.5,
     )
+
+
+SIGNALS = Signals(
+    email="a1b2c3@mail.test",
+    phone="+55 55 900000001",
+    cpf="111.222.333-44",
+    device_id="dev-000000000001",
+    address="addr-0000000001",
+    payer_id="999.888.777-66",
+)
 
 
 def _order(order_id: str = "ord_001", account_id: str = "acc_001", value: float = 41.90) -> Order:
@@ -153,7 +161,11 @@ def test_full_path_emits_account_decision_and_redemption_events(config: Simulati
     ]
     assert checkout.state.accounts["acc_001"].first_purchase_completed is True
     assert checkout.state.accounts["acc_001"].is_eligible is False
-    assert checkout.state.used_signals["acc_001"] == frozenset({"disposable_email"})
+    assert checkout.state.accounts["acc_001"].signals == SIGNALS
+    assert [attempt.attempt_id for attempt in checkout.state.attempts] == ["att_001"]
+    assert [decision.attempt_id for decision in checkout.state.decisions] == ["att_001"]
+    signup = checkout.state.events[0]
+    assert signup.payload["signals"] == SIGNALS.as_dict()
 
 
 def test_decide_delegates_to_the_engine_by_interface(config: SimulationConfig) -> None:

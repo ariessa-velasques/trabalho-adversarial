@@ -35,9 +35,12 @@ Se código e documento divergirem, adapte o código e registre a divergência; n
   "adiada" na I-02.
 - `src/views/app.py` serve o build estático do front (`uv run python -m views.app`). O console script `trabalho-2`
   foi **removido na I-01** (dependia do front) e volta na I-08 apontando para o `main.py` do simulador.
-- `models/` (config, entidades, enums, regras do cupom, cenários, eventos e checkout) e `tests/` (163 testes offline)
-  estão implementados. `agents/`, `controllers/` e `evaluation/` continuam esqueletos; `models/observations.py`
-  (projeções `PublicView`/`OperationalView`/`EvaluationView`) pertence à I-03 (#28).
+- `models/` (config, entidades, enums, regras do cupom, cenários, eventos, checkout e as projeções
+  `PublicView`/`OperationalView`/`EvaluationView` em `models/observations.py`) e `tests/` (199 testes offline) estão
+  implementados. `agents/`, `controllers/` e `evaluation/` continuam esqueletos.
+- Contrato da I-03 (#28): sinais tipados (`Signals`: `email`, `phone`, `cpf`, `device_id`, `address`, `payer_id`) em
+  `Account` e `Attempt`; `Attempt` não tem tática — o vínculo tentativa → tática fica no `AttackLedger` do
+  `SimulationState`; táticas `sms_cpf`, `sms_cpf_emulator` e `mule`; modos `rules` e `llm`.
 
 ## 4. Comandos
 
@@ -50,7 +53,7 @@ npm --prefix src/views/web run dev       # Vite com recarga
 npm --prefix src/views/web run typecheck # tsc estrito
 npm --prefix src/views/web run build     # gera src/views/web/dist
 uv run python -m views.app               # serve o build do front em :8501
-uv run pytest                            # suíte offline (163 testes)
+uv run pytest                            # suíte offline (199 testes)
 uv build --wheel
 ```
 
@@ -98,8 +101,8 @@ Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o
 - Configurações de defesa comparadas: **B1 fixa**, **B2 fixa** e o **redesenho da seção 5**.
 - O bot vê apenas suas ações, recursos e respostas públicas. O motor vê sinais e histórico operacional. Rótulos e o mapa
   pessoa↔conta pertencem ao avaliador.
-- O LLM é opcional e fica no modo `adversarial_validation`; a chave vai no `.env` e **nunca** é exigida pelos testes. O
-  padrão é o modo `deterministic`.
+- O LLM é opcional e fica no modo `llm`; a chave vai no `.env` e **nunca** é exigida pelos testes. O padrão é o modo
+  `rules`.
 - Registre `master_seed`, hash da configuração, `run_id` e transcript do LLM para reprodução e replay.
 
 ## 7. Ordem de implementação
@@ -127,7 +130,7 @@ Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o
 A suíte padrão roda **offline**. Testes que usam LLM são marcados como `llm` e pulados sem chave.
 
 O frontend tem verificação de tipos (`npm --prefix src/views/web run typecheck`) e build. Não há linter ou CI
-configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offline com 163 testes.
+configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offline com 199 testes.
 
 ## 9. Não faça
 
