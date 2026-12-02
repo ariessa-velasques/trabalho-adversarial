@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import json
+import random
 from collections.abc import Iterator
 from pathlib import Path
 from types import MappingProxyType
@@ -17,8 +19,8 @@ from types import MappingProxyType
 import pytest
 
 from models.config import SimulationConfig
-from models.entities import Account
-from models.enums import VerificationLevel
+from models.entities import Account, Signals
+from models.enums import TacticId, VerificationLevel
 from models.scenarios import (
     FRAUD_PERSON_ID,
     BotPlan,
@@ -29,6 +31,7 @@ from models.scenarios import (
     RoundPopulation,
     RoundScenario,
     base_conversion_from_config,
+    bot_operator,
     completes_first_purchase,
     generate_round_scenario,
     scenarios_rng,
@@ -36,7 +39,7 @@ from models.scenarios import (
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "src" / "models"
 
-TACTIC_SIGNAL = "disposable_email"
+TACTIC = TacticId.SMS_CPF
 
 
 # ---------------------------------------------------------------------------
@@ -47,7 +50,36 @@ TACTIC_SIGNAL = "disposable_email"
 def _scenario(config: SimulationConfig, round_number: int = 1, bot_count: int = 50) -> RoundScenario:
     """Cenário de referência para os testes."""
 
-    return generate_round_scenario(config, round_number, bot_count=bot_count, tactic_signal=TACTIC_SIGNAL)
+    return generate_round_scenario(
+        config, tactic=TACTIC, volume=bot_count, round_number=round_number
+    )
+
+
+@pytest.fixture()
+def large_config(scenarios_path: Path, write_config) -> SimulationConfig:
+    """Configuração do repositório com coorte de 100 pessoas.
+
+    A coorte de referência é pequena (~30); os testes estatísticos de P3 usam
+    100 pessoas para que todas as variações apareçam com folga.
+    """
+
+    raw = json.loads(scenarios_path.read_text(encoding="utf-8"))
+    raw["rounds"]["legit_customers"] = 100
+    loaded, _ = write_config(raw)
+    return loaded
+
+
+def _signals(**overrides: str) -> Signals:
+    fields = {
+        "email": "a1b2c3@mail.test",
+        "phone": "+55 55 900000001",
+        "cpf": "111.222.333-44",
+        "device_id": "dev-000000000001",
+        "address": "addr-0000000001",
+        "payer_id": "111.222.333-44",
+    }
+    fields.update(overrides)
+    return Signals(**fields)
 
 
 def _all_plans(population: RoundPopulation) -> tuple[BotPlan | LegitPlan, ...]:
@@ -57,13 +89,12 @@ def _all_plans(population: RoundPopulation) -> tuple[BotPlan | LegitPlan, ...]:
 def _shared_signal_groups(
     plans: tuple[LegitPlan, ...], prefix: str
 ) -> dict[str, set[str]]:
-    """Agrupa contas legítimas por sinal com o prefixo dado (device:/address:)."""
+    """Agrupa contas legítimas pelo valor do sinal do tipo dado (device_id/address)."""
 
     groups: dict[str, set[str]] = {}
     for plan in plans:
-        for signal in plan.account.signals:
-            if signal.startswith(prefix):
-                groups.setdefault(signal, set()).add(plan.account.account_id)
+        value = getattr(plan.account.signals, prefix)
+        groups.setdefault(value, set()).add(plan.account.account_id)
     return groups
 
 
@@ -161,14 +192,14 @@ def test_scenarios_rng_is_derived_from_the_stream_name() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_p3_shared_device_and_address_exist(config: SimulationConfig) -> None:
+def test_p3_shared_device_and_address_exist(large_config: SimulationConfig) -> None:
     """Critério de aceite: ao menos um caso de cada na coorte legítima."""
 
-    scenario = _scenario(config)
+    scenario = _scenario(large_config)
     legit = scenario.population.legit
 
-    device_groups = _shared_signal_groups(legit, "device:")
-    address_groups = _shared_signal_groups(legit, "address:")
+    device_groups = _shared_signal_groups(legit, "device_id")
+    address_groups = _shared_signal_groups(legit, "address")
 
     assert any(len(accounts) >= 2 for accounts in device_groups.values()), (
         "esperado ao menos um dispositivo compartilhado na coorte legítima"
@@ -178,35 +209,33 @@ def test_p3_shared_device_and_address_exist(config: SimulationConfig) -> None:
     )
 
 
-def test_sharing_reflects_the_configured_percentages(config: SimulationConfig) -> None:
+def test_sharing_reflects_the_configured_percentages(large_config: SimulationConfig) -> None:
     """Os percentuais configurados calibram o compartilhamento (12% e 18%)."""
 
-    scenario = _scenario(config)
+    scenario = _scenario(large_config)
     legit = scenario.population.legit
 
     # Metas de 18% (endereço) e 12% (aparelho) com folga para o arredondamento
     # e para o tamanho atômico dos grupos (domicílio entra inteiro).
-    assert 12 <= _customers_sharing(legit, "address:") <= 26
-    assert 10 <= _customers_sharing(legit, "device:") <= 25
+    assert 12 <= _customers_sharing(legit, "address") <= 26
+    assert 10 <= _customers_sharing(legit, "device_id") <= 25
 
 
-def test_all_three_p3_variations_occur(config: SimulationConfig) -> None:
+def test_all_three_p3_variations_occur(large_config: SimulationConfig) -> None:
     """Há quem divida só endereço, quem divida só aparelho e quem divida ambos."""
 
-    scenario = _scenario(config)
+    scenario = _scenario(large_config)
     legit = scenario.population.legit
 
-    device_groups = _shared_signal_groups(legit, "device:")
-    address_groups = _shared_signal_groups(legit, "address:")
+    device_groups = _shared_signal_groups(legit, "device_id")
+    address_groups = _shared_signal_groups(legit, "address")
     shared_devices = {signal for signal, accounts in device_groups.items() if len(accounts) >= 2}
     shared_addresses = {signal for signal, accounts in address_groups.items() if len(accounts) >= 2}
 
     device_only = address_only = both = False
     for plan in legit:
-        device_signals = {s for s in plan.account.signals if s.startswith("device:")}
-        address_signals = {s for s in plan.account.signals if s.startswith("address:")}
-        shares_device = bool(device_signals & shared_devices)
-        shares_address = bool(address_signals & shared_addresses)
+        shares_device = plan.account.signals.device_id in shared_devices
+        shares_address = plan.account.signals.address in shared_addresses
         device_only = device_only or (shares_device and not shares_address)
         address_only = address_only or (shares_address and not shares_device)
         both = both or (shares_device and shares_address)
@@ -221,10 +250,10 @@ def test_all_three_p3_variations_occur(config: SimulationConfig) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_cohort_mixes_all_profiles(config: SimulationConfig) -> None:
+def test_cohort_mixes_all_profiles(large_config: SimulationConfig) -> None:
     """Pessoa única, família e república aparecem na coorte."""
 
-    scenario = _scenario(config)
+    scenario = _scenario(large_config)
     profiles = set(scenario.ground_truth.profile_of_person.values())
 
     assert {
@@ -253,21 +282,177 @@ def test_bot_orders_are_always_above_the_minimum(config: SimulationConfig) -> No
     assert all(plan.order_value > 30 for plan in scenario.population.bot)
 
 
-def test_bot_accounts_present_the_tactic_signal_and_fresh_identities(
-    config: SimulationConfig,
-) -> None:
-    """Cada conta do bot carrega o sinal da tática e identidade nova."""
+def _bot_signals(config: SimulationConfig, tactic: TacticId, volume: int = 5) -> list[Signals]:
+    scenario = generate_round_scenario(config, tactic=tactic, volume=volume, round_number=1)
+    return [plan.account.signals for plan in scenario.population.bot]
+
+
+def test_sms_cpf_reuses_the_device_and_pays_with_the_operator(config: SimulationConfig) -> None:
+    """``sms_cpf``: telefone e CPF novos, mesmo aparelho, pagador = operador."""
+
+    operator = bot_operator(config.seeds.master)
+    signals = _bot_signals(config, TacticId.SMS_CPF)
+
+    assert {s.device_id for s in signals} == {operator.device_id}
+    assert {s.payer_id for s in signals} == {operator.payer_id}
+    assert len({s.phone for s in signals}) == len({s.cpf for s in signals}) == len(signals)
+    assert all(s.cpf != s.payer_id for s in signals)
+
+
+def test_sms_cpf_emulator_gets_a_new_device_per_account(config: SimulationConfig) -> None:
+    """``sms_cpf_emulator``: o mesmo, com aparelho novo por conta."""
+
+    operator = bot_operator(config.seeds.master)
+    signals = _bot_signals(config, TacticId.SMS_CPF_EMULATOR)
+
+    assert len({s.device_id for s in signals}) == len(signals)
+    assert operator.device_id not in {s.device_id for s in signals}
+    assert {s.payer_id for s in signals} == {operator.payer_id}
+
+
+def test_mule_pays_with_its_own_cpf(config: SimulationConfig) -> None:
+    """``mule``: ``cpf == payer_id`` (o do laranja), telefone e aparelho novos."""
+
+    operator = bot_operator(config.seeds.master)
+    signals = _bot_signals(config, TacticId.MULE)
+
+    assert all(s.cpf == s.payer_id for s in signals)
+    assert len({s.payer_id for s in signals}) == len(signals)
+    assert operator.payer_id not in {s.payer_id for s in signals}
+    assert len({s.device_id for s in signals}) == len(signals)
+
+
+def test_operator_is_the_same_in_every_round(config: SimulationConfig) -> None:
+    """O operador vem da seed mestra: o motor pode ligar rodadas diferentes."""
+
+    payers = {
+        plan.account.signals.payer_id
+        for round_number in (1, 2, 3)
+        for plan in generate_round_scenario(
+            config, tactic=TacticId.SMS_CPF, volume=2, round_number=round_number
+        ).population.bot
+    }
+    assert payers == {bot_operator(config.seeds.master).payer_id}
+
+
+def test_bot_signals_never_name_the_tactic(config: SimulationConfig) -> None:
+    """Nenhum sinal de conta do bot contém o nome da tática (I-03)."""
+
+    for tactic in TacticId:
+        for signals in _bot_signals(config, tactic):
+            for value in signals.as_dict().values():
+                for name in TacticId:
+                    assert name.value not in value.lower()
+                assert "bot" not in value.lower()
+
+
+def test_every_bot_account_has_order_value_and_label(config: SimulationConfig) -> None:
+    """Cada conta do bot sai com valor do pedido e rótulo ``fraudulent``."""
+
+    for tactic in TacticId:
+        scenario = generate_round_scenario(config, tactic=tactic, volume=4, round_number=1)
+        for plan in scenario.population.bot:
+            assert plan.order_value > config.coupon.min_order
+            assert scenario.ground_truth.labels[plan.account.account_id] is Label.FRAUDULENT
+
+
+def test_legit_cohort_does_not_depend_on_the_bot_decision(config: SimulationConfig) -> None:
+    """Mesma seed, mesmos clientes legítimos, seja qual for a tática ou o volume."""
+
+    def legit_signals(tactic: TacticId, volume: int) -> list[Signals]:
+        scenario = generate_round_scenario(config, tactic=tactic, volume=volume, round_number=1)
+        return sorted(
+            (plan.account.signals for plan in scenario.population.legit), key=lambda s: s.cpf
+        )
+
+    assert legit_signals(TacticId.SMS_CPF, 0) == legit_signals(TacticId.MULE, 20)
+
+
+def test_explicit_rng_is_used_when_given(config: SimulationConfig) -> None:
+    """``rng`` explícito substitui o fluxo padrão e é determinístico."""
+
+    def make() -> RoundScenario:
+        return generate_round_scenario(
+            config, tactic=TacticId.SMS_CPF, volume=3, round_number=1, rng=random.Random(99)
+        )
+
+    assert make() == make()
+    assert make() != _scenario(config, bot_count=3)
+
+
+# ---------------------------------------------------------------------------
+# Pagador (P3) e B2
+# ---------------------------------------------------------------------------
+
+
+def test_single_person_pays_for_itself_child_in_family_does_not(config: SimulationConfig) -> None:
+    """Pessoa sozinha: ``payer_id == cpf``; filho em família que divide: não."""
 
     scenario = _scenario(config)
+    profile = scenario.ground_truth.profile_of_person
+    person = scenario.ground_truth.person_of_account
+    plans = scenario.population.legit
 
-    bot_devices = [s for plan in scenario.population.bot for s in plan.account.signals if s.startswith("device:")]
-    bot_addresses = [
-        s for plan in scenario.population.bot for s in plan.account.signals if s.startswith("address:")
+    singles = [p for p in plans if profile[person[p.account.account_id]] is CohortProfile.SINGLE]
+    assert singles and all(p.account.signals.payer_id == p.account.signals.cpf for p in singles)
+
+    children = [
+        p for p in plans
+        if profile[person[p.account.account_id]] is CohortProfile.FAMILY
+        and p.account.signals.payer_id != p.account.signals.cpf
     ]
+    assert children, "esperado ao menos um filho pago pelo responsável"
 
-    assert all(TACTIC_SIGNAL in plan.account.signals for plan in scenario.population.bot)
-    assert len(bot_devices) == len(set(bot_devices)) == len(scenario.population.bot)
-    assert len(bot_addresses) == len(set(bot_addresses)) == len(scenario.population.bot)
+
+@pytest.mark.parametrize("seed", [1, 7, 42, 2026])
+def test_some_family_member_pays_for_another(write_config, scenarios_path: Path, seed: int) -> None:
+    """Critério de aceite: existe família em que um membro paga a conta de outro."""
+
+    raw = json.loads(scenarios_path.read_text(encoding="utf-8"))
+    raw["seeds"]["master"] = seed
+    seeded, _ = write_config(raw)
+    scenario = generate_round_scenario(seeded, tactic=TacticId.SMS_CPF, volume=0, round_number=1)
+
+    cpfs = {plan.account.signals.cpf for plan in scenario.population.legit}
+    paid_by_other = [
+        plan for plan in scenario.population.legit
+        if plan.account.signals.payer_id != plan.account.signals.cpf
+        and plan.account.signals.payer_id in cpfs
+    ]
+    assert paid_by_other
+
+
+@pytest.mark.parametrize("seed", [1, 7, 42, 2026])
+def test_family_sharing_payer_never_shares_device(
+    write_config, scenarios_path: Path, seed: int
+) -> None:
+    """Quem divide pagador não divide aparelho: separa o FP do pagador do FP da B2."""
+
+    raw = json.loads(scenarios_path.read_text(encoding="utf-8"))
+    raw["seeds"]["master"] = seed
+    raw["rounds"]["legit_customers"] = 100
+    seeded, _ = write_config(raw)
+    scenario = generate_round_scenario(seeded, tactic=TacticId.SMS_CPF, volume=0, round_number=1)
+
+    by_payer: dict[str, list[Signals]] = {}
+    for plan in scenario.population.legit:
+        by_payer.setdefault(plan.account.signals.payer_id, []).append(plan.account.signals)
+    for group in by_payer.values():
+        if len(group) >= 2:
+            devices = [s.device_id for s in group]
+            assert len(devices) == len(set(devices))
+
+
+def test_b2_can_compare_phone_and_cpf_across_accounts(config: SimulationConfig) -> None:
+    """Critério de aceite: telefone e CPF são campos próprios, comparáveis entre contas."""
+
+    scenario = _scenario(config)
+    signals = [plan.account.signals for plan in _all_plans(scenario.population)]
+
+    phones = [s.phone for s in signals]
+    cpfs = [s.cpf for s in signals]
+    assert len(phones) == len(set(phones))
+    assert len(cpfs) == len(set(cpfs))
 
 
 def test_account_ids_do_not_repeat_and_are_neutral(config: SimulationConfig) -> None:
@@ -423,7 +608,7 @@ def test_profiles_are_ground_truth_only(config: SimulationConfig) -> None:
 def test_round_population_rejects_duplicate_account_ids() -> None:
     """População com conta repetida é rejeitada na construção."""
 
-    account = Account(account_id="acc_r01_0001", signals=frozenset({TACTIC_SIGNAL}))
+    account = Account(account_id="acc_r01_0001", signals=_signals())
 
     with pytest.raises(ValueError, match="repetidas"):
         RoundPopulation(
@@ -496,20 +681,22 @@ def test_generate_round_scenario_validates_parameters(config: SimulationConfig) 
     """Parâmetros inválidos falham com ValueError nomeando o parâmetro."""
 
     with pytest.raises(ValueError, match="round_number"):
-        generate_round_scenario(config, 0, bot_count=1, tactic_signal=TACTIC_SIGNAL)
-    with pytest.raises(ValueError, match="bot_count"):
-        generate_round_scenario(config, 1, bot_count=-1, tactic_signal=TACTIC_SIGNAL)
-    with pytest.raises(ValueError, match="tactic_signal"):
-        generate_round_scenario(config, 1, bot_count=1, tactic_signal="  ")
+        generate_round_scenario(config, tactic=TACTIC, volume=1, round_number=0)
+    with pytest.raises(ValueError, match="volume"):
+        generate_round_scenario(config, tactic=TACTIC, volume=-1, round_number=1)
+    with pytest.raises(ValueError, match="tactic"):
+        generate_round_scenario(config, tactic="sms_cpf", volume=1, round_number=1)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="rng"):
+        generate_round_scenario(config, tactic=TACTIC, volume=1, round_number=1, rng=42)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="config"):
-        generate_round_scenario("not_a_config", 1, bot_count=1, tactic_signal=TACTIC_SIGNAL)  # type: ignore[arg-type]
+        generate_round_scenario("not_a_config", tactic=TACTIC, volume=1, round_number=1)  # type: ignore[arg-type]
 
 
 def test_empty_cohort_and_zero_bot_volume(write_config) -> None:
     """Rodada vazia é válida: população e verdade de campo vazias."""
 
     config, _ = write_config(overrides={"rounds": {"legit_customers": 0}})
-    scenario = generate_round_scenario(config, 1, bot_count=0, tactic_signal=TACTIC_SIGNAL)
+    scenario = generate_round_scenario(config, tactic=TACTIC, volume=0, round_number=1)
 
     assert scenario.population.bot == ()
     assert scenario.population.legit == ()
@@ -521,7 +708,7 @@ def test_single_customer_cohort_degenerates_gracefully(write_config) -> None:
     """Coorte de 1 pessoa: nenhum grupo compartilhado é obrigatório."""
 
     config, _ = write_config(overrides={"rounds": {"legit_customers": 1}})
-    scenario = generate_round_scenario(config, 1, bot_count=0, tactic_signal=TACTIC_SIGNAL)
+    scenario = generate_round_scenario(config, tactic=TACTIC, volume=0, round_number=1)
 
     assert len(scenario.population.legit) == 1
     assert scenario.ground_truth.profile_of_person == {

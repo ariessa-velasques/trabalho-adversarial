@@ -12,8 +12,9 @@ Separação de informação (ADR-006): nenhuma entidade carrega rótulo
 ("fraudulento"/"legítimo"), o mapa pessoa↔conta ou o custo do bot. O mapa
 pertence a ``models/scenarios.py`` e o custo do bot entra como payload do
 evento ``bot_cost_recorded``; ambos chegam somente ao avaliador, pelas
-projeções. A tática aparece apenas em ``Attempt``, para atribuição de custo
-(ADR-012 §8), e nunca é projetada ao motor (ADR-011 §5).
+projeções. A tática não aparece em ``Attempt``: o vínculo tentativa → tática
+e o custo ficam no ``AttackLedger``, visto só pelo próprio bot (as próprias
+linhas) e pelo avaliador (ADR-006; ADR-012 §8; I-03).
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Mapping
 
-from models.enums import EventType, Outcome, TacticId, VerificationLevel
+from models.enums import EventType, Label, MessageMode, Outcome, TacticId, VerificationLevel
 
 
 # ---------------------------------------------------------------------------
@@ -80,26 +81,58 @@ def _require_enum(value: object, enum_type: type, name: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+#: Tipos de sinal de uma tentativa, na ordem canônica do log (I-03).
+SIGNAL_KINDS: tuple[str, ...] = ("email", "phone", "cpf", "device_id", "address", "payer_id")
+
+
+@dataclass(frozen=True)
+class Signals:
+    """Sinais tipados de um cadastro: o que o motor consegue comparar (I-03).
+
+    ``payer_id`` é o CPF de quem paga o pedido. Pessoa sozinha paga a própria
+    conta (``payer_id == cpf``); numa família que divide o pagamento, o filho
+    tem o ``payer_id`` do responsável; o bot sem laranja paga com o CPF do
+    operador, diferente do CPF vazado da conta; o laranja usa o próprio CPF
+    nos dois campos. Nenhum valor carrega o nome da tática nem o rótulo.
+    """
+
+    email: str
+    phone: str
+    cpf: str
+    device_id: str
+    address: str
+    payer_id: str
+
+    def __post_init__(self) -> None:
+        for kind in SIGNAL_KINDS:
+            _require_text(getattr(self, kind), f"signals.{kind}")
+
+    def as_dict(self) -> dict[str, str]:
+        """Sinais na ordem canônica, prontos para log e projeções."""
+
+        return {kind: getattr(self, kind) for kind in SIGNAL_KINDS}
+
+
 @dataclass(frozen=True)
 class Account:
     """Conta do PedeJá e sua elegibilidade permanente ao cupom (ADR-011 §6).
 
-    ``is_eligible`` só vai de ``True`` para ``False``: depois que
-    ``first_purchase_completed`` é ``True``, nenhuma instância válida volta a
-    ser elegível — o ``__post_init__`` rejeita a combinação, inclusive via
-    ``dataclasses.replace``.
+    ``signals`` são os sinais apresentados no cadastro (``None`` só em contas
+    montadas à mão nos testes). ``is_eligible`` só vai de ``True`` para
+    ``False``: depois que ``first_purchase_completed`` é ``True``, nenhuma
+    instância válida volta a ser elegível — o ``__post_init__`` rejeita a
+    combinação, inclusive via ``dataclasses.replace``.
     """
 
     account_id: str
-    signals: frozenset[str] = frozenset()
+    signals: Signals | None = None
     is_eligible: bool = True
     first_purchase_completed: bool = False
 
     def __post_init__(self) -> None:
         _require_text(self.account_id, "account_id")
-        if isinstance(self.signals, str):
-            raise ValueError("signals: esperado coleção de sinais, não texto")
-        object.__setattr__(self, "signals", frozenset(self.signals))
+        if self.signals is not None and not isinstance(self.signals, Signals):
+            raise ValueError(f"signals: esperado Signals, obtido {self.signals!r}")
         if self.first_purchase_completed and self.is_eligible:
             raise ValueError(
                 f"account {self.account_id}: conta com primeira compra concluída "
@@ -138,29 +171,25 @@ class Order:
 
 @dataclass(frozen=True)
 class Attempt:
-    """Tentativa de cadastro e resgate do bot em uma rodada.
+    """Tentativa de cadastro e resgate em uma rodada, como o motor a recebe.
 
-    ``tactic_id`` existe para atribuição de custo pelo avaliador (ADR-012 §8)
-    e não é projetado ao motor; o motor vê ``signals`` e histórico (ADR-011
-    §5). ``occurred_at`` é o instante simulado, em horas desde o início da
+    Vai inteira para o motor: só sinais e instante, sem tática nem rótulo
+    (ADR-011 §5). O vínculo com a tática fica no ``AttackLedger``.
+    ``occurred_at`` é o instante simulado, em horas desde o início da
     execução.
     """
 
     attempt_id: str
     account_id: str
     round_number: int
-    tactic_id: TacticId
-    signals: frozenset[str]
+    signals: Signals
     occurred_at: float
 
     def __post_init__(self) -> None:
         _require_text(self.attempt_id, "attempt_id")
         _require_text(self.account_id, "account_id")
         _require_positive_int(self.round_number, "round_number")
-        _require_enum(self.tactic_id, TacticId, "tactic_id")
-        if isinstance(self.signals, str):
-            raise ValueError("signals: esperado coleção de sinais, não texto")
-        object.__setattr__(self, "signals", frozenset(self.signals))
+        _require_enum(self.signals, Signals, "signals")
         _require_non_negative(self.occurred_at, "occurred_at")
 
 
@@ -212,35 +241,76 @@ class Redemption:
 
 @dataclass(frozen=True)
 class Policy:
-    """Política de defesa vigente do motor, versionada (ADR-011 §9).
+    """Política de defesa vigente do motor, versionada (ADR-011 §9; I-03).
 
-    Os defaults representam a linha de base B1 antes do redesenho da AM3:
-    mensagem detalhada e os quatro controles desligados (AGENTS.md §6).
-    ``config/scenarios.json`` sobrescreve; transições (B1→B2, controles)
-    criam uma nova instância com outra versão, e o evento ``policy_changed``
-    registra o gatilho (ADR-011 §7).
+    Usada pelo motor (I-05) e decidida pelo analista (I-06). Os defaults são
+    a linha de base antes do redesenho: mensagem detalhada e os controles do
+    recorte desligados. ``verification`` fica fixa em B2 no recorte AM2 →
+    AM3; os limites numéricos continuam em ``thresholds.am3`` da
+    configuração. Cada mudança cria uma nova instância com outra versão, e o
+    evento ``policy_changed`` registra o gatilho (ADR-011 §7).
     """
 
     version: str
-    verification: VerificationLevel
-    generic_message: bool = False
-    attempt_limit: int | None = None
-    attempt_window_hours: int | None = None
-    probing_detection: bool = False
-    contestation_channel: bool = False
+    verification: VerificationLevel = VerificationLevel.B2
+    message_mode: MessageMode = MessageMode.DETAILED
+    device_limit: bool = False
+    payer_link: bool = False
+    payer_verification: bool = False
 
     def __post_init__(self) -> None:
         _require_text(self.version, "version")
         _require_enum(self.verification, VerificationLevel, "verification")
-        if (self.attempt_limit is None) != (self.attempt_window_hours is None):
-            raise ValueError(
-                "policy: limite de tentativas e janela em horas devem ser "
-                "definidos juntos (controle da AM3)"
-            )
-        if self.attempt_limit is not None:
-            _require_positive_int(self.attempt_limit, "policy.attempt_limit")
-        if self.attempt_window_hours is not None:
-            _require_positive_int(self.attempt_window_hours, "policy.attempt_window_hours")
+        _require_enum(self.message_mode, MessageMode, "message_mode")
+        for name in ("device_limit", "payer_link", "payer_verification"):
+            if not isinstance(getattr(self, name), bool):
+                raise ValueError(f"policy.{name}: esperado booleano")
+
+
+@dataclass(frozen=True)
+class AttackEntry:
+    """Linha do registro de custo do ataque: tentativa, tática e custo (I-03)."""
+
+    attempt_id: str
+    tactic: TacticId
+    cost: float
+
+    def __post_init__(self) -> None:
+        _require_text(self.attempt_id, "attempt_id")
+        _require_enum(self.tactic, TacticId, "tactic")
+        _require_non_negative(self.cost, "cost")
+
+
+@dataclass
+class AttackLedger:
+    """Registro de custo do ataque, preenchido pelo executor (I-07).
+
+    Única ligação entre tentativa e tática (ADR-012 §8). O bot vê só as
+    próprias linhas pela ``PublicView``; o avaliador vê o registro inteiro
+    pela ``EvaluationView``; o motor e o analista nunca o veem. Cliente
+    legítimo não tem linha aqui.
+    """
+
+    entries: list[AttackEntry] = field(default_factory=list)
+
+    def record(self, entry: AttackEntry) -> AttackEntry:
+        """Anexa a linha; levanta ``ValueError`` em tentativa já registrada."""
+
+        _require_enum(entry, AttackEntry, "entry")
+        if entry.attempt_id in self.attempt_ids():
+            raise ValueError(f"attack ledger: tentativa {entry.attempt_id!r} já registrada")
+        self.entries.append(entry)
+        return entry
+
+    def attempt_ids(self) -> frozenset[str]:
+        """Ids das tentativas do bot registradas até agora."""
+
+        return frozenset(entry.attempt_id for entry in self.entries)
+
+    def total_cost(self) -> float:
+        """Gasto acumulado do bot, somado em centavos para não acumular erro."""
+
+        return sum(round(entry.cost * 100) for entry in self.entries) / 100
 
 
 @dataclass(frozen=True)
@@ -288,24 +358,97 @@ class SimulationState:
 
     Criado por ``controllers/rounds.py`` e passado explicitamente aos
     componentes — não há singleton nem estado global. Guarda tudo o que
-    persiste entre rodadas (ADR-011 §6): contas e elegibilidade, sinais já
-    usados por conta, janelas de limite por escopo, política vigente,
-    orçamento consumido da plataforma e o histórico de eventos da execução.
-    O gasto do bot não mora aqui: é estado do próprio bot (ADR-012 §5–§6).
+    persiste entre rodadas (ADR-011 §6): rodada atual, contas e
+    elegibilidade, tentativas e decisões (com o motivo interno), janelas de
+    limite por escopo, política vigente, orçamento consumido da plataforma,
+    o histórico de eventos, o registro de custo do ataque e os rótulos e o
+    mapa pessoa↔conta acumulados das rodadas.
+
+    Ninguém lê este estado direto: bot, motor, analista e avaliador recebem
+    as projeções de ``models/observations.py``, que filtram o que cada um
+    pode ver (ADR-006). ``labels``, ``person_of_account`` e
+    ``attack_ledger`` só chegam ao avaliador (o bot vê as próprias linhas do
+    registro).
     """
 
     run_id: str
     policy: Policy
+    round_number: int = 1
     accounts: dict[str, Account] = field(default_factory=dict)
-    used_signals: dict[str, frozenset[str]] = field(default_factory=dict)
+    attempts: list[Attempt] = field(default_factory=list)
+    decisions: list[Decision] = field(default_factory=list)
     limit_windows: dict[str, tuple[float, ...]] = field(default_factory=dict)
     budget_consumed: float = 0.0
     events: list[Event] = field(default_factory=list)
+    attack_ledger: AttackLedger = field(default_factory=AttackLedger)
+    labels: dict[str, Label] = field(default_factory=dict)
+    person_of_account: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         _require_text(self.run_id, "run_id")
         _require_enum(self.policy, Policy, "policy")
+        _require_positive_int(self.round_number, "round_number")
         _require_non_negative(self.budget_consumed, "budget_consumed")
+        _require_enum(self.attack_ledger, AttackLedger, "attack_ledger")
+
+    def has_attempt(self, attempt_id: str) -> bool:
+        """A tentativa já está no histórico?"""
+
+        return any(seen.attempt_id == attempt_id for seen in self.attempts)
+
+    def record_attempt(self, attempt: Attempt) -> Attempt:
+        """Anexa a tentativa ao histórico; levanta ``ValueError`` se repetida."""
+
+        _require_enum(attempt, Attempt, "attempt")
+        if self.has_attempt(attempt.attempt_id):
+            raise ValueError(f"attempt {attempt.attempt_id!r}: tentativa já registrada")
+        self.attempts.append(attempt)
+        return attempt
+
+    def record_decision(self, decision: Decision) -> Decision:
+        """Anexa a decisão ao histórico (com o motivo interno).
+
+        A mesma tentativa pode ter mais de uma decisão (por exemplo, a recusa
+        na conclusão do pedido); a última vale como resposta corrente.
+        Levanta ``ValueError`` se a tentativa não foi registrada.
+        """
+
+        _require_enum(decision, Decision, "decision")
+        if not self.has_attempt(decision.attempt_id):
+            raise ValueError(
+                f"decision {decision.attempt_id!r}: tentativa não registrada no estado"
+            )
+        self.decisions.append(decision)
+        return decision
+
+    def record_labels(
+        self,
+        labels: Mapping[str, Label],
+        person_of_account: Mapping[str, str],
+    ) -> None:
+        """Acumula os rótulos e o mapa pessoa↔conta de uma rodada.
+
+        Vem do ``GroundTruth`` do cenário e só é lido pela ``EvaluationView``.
+        Levanta ``ValueError`` se uma conta já tiver outro rótulo ou outra
+        pessoa.
+        """
+
+        for account_id, label in labels.items():
+            _require_text(account_id, "labels chave (account_id)")
+            _require_enum(label, Label, f"labels[{account_id!r}]")
+            known = self.labels.get(account_id)
+            if known is not None and known is not label:
+                raise ValueError(f"labels[{account_id!r}]: rótulo diverge do já registrado")
+        for account_id, person_id in person_of_account.items():
+            _require_text(account_id, "person_of_account chave (account_id)")
+            _require_text(person_id, "person_of_account valor (person_id)")
+            known_person = self.person_of_account.get(account_id)
+            if known_person is not None and known_person != person_id:
+                raise ValueError(
+                    f"person_of_account[{account_id!r}]: pessoa diverge da já registrada"
+                )
+        self.labels.update(labels)
+        self.person_of_account.update(person_of_account)
 
     def record_event(self, event: Event) -> Event:
         """Anexa o evento ao histórico com sequência estritamente crescente.

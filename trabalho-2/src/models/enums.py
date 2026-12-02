@@ -12,15 +12,25 @@ from enum import StrEnum
 
 
 class Mode(StrEnum):
-    """Modo de execução do bot: regras determinísticas ou LLM opcional (ADR-003).
+    """Modo de execução do bot: regras determinísticas ou LLM (ADR-003).
 
-    Espelha ``modes.run`` em ``config/scenarios.json`` (ADR-005 §3). O modo
-    ``adversarial_validation`` é o único que faz chamadas externas e nunca é
-    exigido pela suíte padrão.
+    Espelha ``modes.run`` em ``config/scenarios.json`` (ADR-005 §3). Só o
+    modo ``llm`` faz chamadas externas; a suíte padrão roda em ``rules``.
     """
 
-    DETERMINISTIC = "deterministic"
-    ADVERSARIAL_VALIDATION = "adversarial_validation"
+    LLM = "llm"
+    RULES = "rules"
+
+
+class MessageMode(StrEnum):
+    """Como o motor redige a resposta pública de uma recusa (controle da AM3).
+
+    ``detailed`` diz o motivo; ``generic`` usa uma mensagem neutra. O
+    vocabulário de ``Outcome`` não muda entre os dois (ADR-011 §4).
+    """
+
+    DETAILED = "detailed"
+    GENERIC = "generic"
 
 
 class VerificationLevel(StrEnum):
@@ -82,12 +92,29 @@ class ContestationStatus(StrEnum):
 
 
 class TacticId(StrEnum):
-    """Catálogo fechado de táticas do bot (ADR-003 §1; ADR-012 §3).
+    """Catálogo fechado de táticas do bot no recorte AM2 → AM3 (I-03).
 
-    Espelha os ids de ``tactics.catalog`` em ``config/scenarios.json``;
-    incluir uma tática nova no catálogo exige estender este enum.
+    Espelha os ids de ``tactics.catalog`` e ``costs.tactics`` em
+    ``config/scenarios.json``; incluir uma tática nova exige estender este
+    enum. A tática nunca aparece nos sinais da conta nem no ``Attempt``: o
+    vínculo tentativa → tática fica no ``AttackLedger`` (ADR-006).
+
+    - ``sms_cpf``: SMS virtual e CPF vazado novos, aparelho reaproveitado;
+    - ``sms_cpf_emulator``: o mesmo, com aparelho emulado novo por conta;
+    - ``mule``: laranja que empresta CPF e pagamento reais.
     """
 
-    EMAIL_DISPOSABLE = "email_disposable"
-    VIRTUAL_SMS_CPF = "virtual_sms_cpf"
-    EMULATOR_ADDRESS = "emulator_address"
+    SMS_CPF = "sms_cpf"
+    SMS_CPF_EMULATOR = "sms_cpf_emulator"
+    MULE = "mule"
+
+
+class Label(StrEnum):
+    """Rótulo de verdade de campo, exclusivo do avaliador (ADR-006 §1).
+
+    Vive no ``SimulationState`` só para a ``EvaluationView``; nunca é
+    projetado ao bot, ao motor ou ao analista.
+    """
+
+    FRAUDULENT = "fraudulent"
+    LEGITIMATE = "legitimate"

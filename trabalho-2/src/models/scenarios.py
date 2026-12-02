@@ -11,7 +11,9 @@ endereço recusa, de vez em quando, um cliente legítimo real.
 Perfis da coorte legítima (P3):
 
 - ``single``: pessoa única, com aparelho e endereço próprios;
-- ``family``: família que divide o endereço e, às vezes, um aparelho;
+- ``family``: família que divide o endereço e, às vezes, o pagamento (um
+  responsável paga a conta dos demais) ou um aparelho — nunca os dois, para
+  separar o falso positivo do pagador do falso positivo da B2;
 - ``shared_house``: república que divide o endereço e, às vezes, um aparelho;
 - parte das pessoas únicas divide um aparelho de trabalho com colegas.
 
@@ -28,6 +30,13 @@ fluxo próprio derivado do stream ``scenarios`` (ADR-007 §1), de modo que gerar
 a rodada 3 não depende de gerar antes as rodadas 1 e 2. Os identificadores
 sintéticos saem de pools embaralhados pela própria seed, e nenhuma ordenação
 depende de ``set`` ou ``dict`` não ordenado (ADR-007 §6).
+
+Contas do bot por tática (recorte AM2 → AM3, I-03): ``sms_cpf`` usa telefone
+e CPF vazado novos no mesmo aparelho e paga com o CPF do operador;
+``sms_cpf_emulator`` faz o mesmo com aparelho emulado novo por conta; ``mule``
+usa CPF e pagamento do laranja (``cpf == payer_id``), com telefone e aparelho
+novos. O operador (CPF de pagamento e aparelho) é o mesmo em toda a execução.
+Nenhum sinal carrega o nome da tática.
 
 Separação de informação (ADR-006 §4): este é o único módulo de domínio que
 conhece os rótulos (``fraudulent``/``legitimate``) e o mapa pessoa↔conta.
@@ -48,8 +57,8 @@ from types import MappingProxyType
 from typing import Mapping
 
 from models.config import SimulationConfig
-from models.entities import Account
-from models.enums import VerificationLevel
+from models.entities import Account, Signals
+from models.enums import Label, TacticId, VerificationLevel
 from models.rules.coupon import reais_to_cents
 
 #: Nome do stream de aleatoriedade dos cenários (ADR-007 §1).
@@ -58,6 +67,10 @@ STREAM = "scenarios"
 #: Pessoa sintética única por trás de todas as contas do bot — o fraudador é
 #: um jogador só (Trabalho 1 §3); o mapa pessoa↔conta revela isso ao avaliador.
 FRAUD_PERSON_ID = "person_fraud"
+
+#: Entre as famílias, fração em que um responsável paga a conta dos demais
+#: (P3: "divide pagador"). Família que divide pagador não divide aparelho.
+FAMILY_PAYER_SHARE = 0.50
 
 #: Fração da coorte legítima que pretende comprar acima do mínimo do cupom;
 #: as demais pedem abaixo do mínimo e não têm resgate a perder.
@@ -90,17 +103,6 @@ class CohortProfile(StrEnum):
     SINGLE = "single"
     FAMILY = "family"
     SHARED_HOUSE = "shared_house"
-
-
-class Label(StrEnum):
-    """Rótulo de verdade de campo, exclusivo do avaliador (ADR-006 §1).
-
-    Nunca projetado ao bot, ao motor ou à revisão: as métricas de falsos
-    positivos e falsos negativos só existem dentro de ``evaluation/``.
-    """
-
-    FRAUDULENT = "fraudulent"
-    LEGITIMATE = "legitimate"
 
 
 #: Faixas de tamanho: família de 2 a 4 pessoas; república de 3 a 6.
@@ -417,6 +419,7 @@ class _Household:
     profile: CohortProfile
     member_count: int
     shares_device: bool = False
+    shares_payer: bool = False
 
 
 @dataclass
@@ -425,6 +428,7 @@ class _Member:
 
     profile: CohortProfile
     household_index: int
+    household_position: int
     device_group: int | None
     order_value: float
     conversion_draw: float
@@ -435,23 +439,79 @@ class _LegitCohort:
     """Coorte legítima provisória, sem identificadores definitivos."""
 
     members: list[_Member]
-    household_count: int
+    households: list[_Household]
     device_group_count: int
 
 
-@dataclass
-class _BotSeed:
-    """Identidade provisória de uma conta do bot (antes da atribuição de ids)."""
+class _Identities:
+    """Fábrica de identificadores sintéticos únicos, sorteados pela seed.
 
-    signals: frozenset[str]
-    order_value: float
+    Os valores têm o mesmo formato para bot e cliente legítimo e saem de um
+    sorteio, não de um contador: a ordem e a forma dos ids não revelam quem
+    é bot, qual tática usou nem quem divide aparelho com quem (ADR-006).
+    """
+
+    def __init__(self, rng: random.Random, reserved: frozenset[str] = frozenset()) -> None:
+        self._rng = rng
+        self._seen: set[str] = set(reserved)
+
+    def _unique(self, make) -> str:
+        while True:
+            value = make()
+            if value not in self._seen:
+                self._seen.add(value)
+                return value
+
+    def cpf(self) -> str:
+        def make() -> str:
+            digits = f"{self._rng.randrange(10**11):011d}"
+            return f"{digits[:3]}.{digits[3:6]}.{digits[6:9]}-{digits[9:]}"
+
+        return self._unique(make)
+
+    def phone(self) -> str:
+        return self._unique(lambda: f"+55 55 9{self._rng.randrange(10**8):08d}")
+
+    def email(self) -> str:
+        return self._unique(lambda: f"{self._rng.randrange(16**10):010x}@mail.test")
+
+    def device(self) -> str:
+        return self._unique(lambda: f"dev-{self._rng.randrange(16**12):012x}")
+
+    def address(self) -> str:
+        return self._unique(lambda: f"addr-{self._rng.randrange(16**10):010x}")
+
+
+@dataclass(frozen=True)
+class BotOperator:
+    """Identidade fixa do operador do bot na execução (I-03).
+
+    ``payer_id`` é o CPF com que o operador paga os pedidos das contas sem
+    laranja; ``device_id`` é o aparelho reaproveitado pela tática
+    ``sms_cpf``. Derivados só da seed mestra: os mesmos em todas as rodadas,
+    o que permite ao motor ligar contas de rodadas diferentes.
+    """
+
+    payer_id: str
+    device_id: str
+
+
+def bot_operator(master_seed: int) -> BotOperator:
+    """Operador do bot da execução, determinístico pela seed mestra."""
+
+    identities = _Identities(random.Random(f"{master_seed}:{STREAM}:operator"))
+    return BotOperator(payer_id=identities.cpf(), device_id=identities.device())
 
 
 def _draw_shared_households(rng: random.Random, *, shared_target: int) -> list[_Household]:
     """Domicílios multi-pessoa até cobrir a meta de endereço compartilhado.
 
     Sobra menor que 2 pessoas não divide endereço e volta para o grupo das
-    pessoas únicas — 1 pessoa não forma domicílio compartilhado.
+    pessoas únicas — 1 pessoa não forma domicílio compartilhado. Parte das
+    famílias divide o pagamento; se nenhuma dividir, a primeira família
+    passa a dividir, para que o caso do pagador compartilhado (P3) exista
+    sempre que houver família. Se nenhum domicílio for família, o primeiro
+    vira família (até o tamanho máximo de família).
     """
 
     households: list[_Household] = []
@@ -463,6 +523,17 @@ def _draw_shared_households(rng: random.Random, *, shared_target: int) -> list[_
         size = min(rng.randint(low, high), shared_target - assigned)
         households.append(_Household(profile=profile, member_count=size))
         assigned += size
+
+    if households and not any(h.profile is CohortProfile.FAMILY for h in households):
+        first = households[0]
+        first.profile = CohortProfile.FAMILY
+        first.member_count = min(first.member_count, _HOUSEHOLD_SIZES[CohortProfile.FAMILY][1])
+
+    families = [h for h in households if h.profile is CohortProfile.FAMILY]
+    for household in families:
+        household.shares_payer = rng.random() < FAMILY_PAYER_SHARE
+    if families and not any(h.shares_payer for h in families):
+        families[0].shares_payer = True
     return households
 
 
@@ -492,10 +563,11 @@ def _draw_legit_cohort(
     em domicílio multi-pessoa (família ou república) e compartilha endereço;
     ``shared_device_pct`` compartilha aparelho — parte dentro do domicílio
     (o tablet da família) e parte entre pessoas únicas (colegas de trabalho).
+    Domicílio que divide pagador nunca divide aparelho.
     """
 
     if count <= 0:
-        return _LegitCohort(members=[], household_count=0, device_group_count=0)
+        return _LegitCohort(members=[], households=[], device_group_count=0)
 
     shared_address_target = round(count * shared_address_pct / 100)
     shared_device_target = round(count * shared_device_pct / 100)
@@ -509,12 +581,14 @@ def _draw_legit_cohort(
     shared_members = sum(household.member_count for household in shared)
     single_count = count - shared_members
 
-    # Aparelho compartilhado dentro de parte dos domicílios multi-pessoa.
+    # Aparelho compartilhado só em domicílio que não divide pagador.
+    device_candidates = [h for h in shared if not h.shares_payer]
+    candidate_members = sum(h.member_count for h in device_candidates)
     device_probability = (
-        min(1.0, household_device_budget / shared_members) if shared_members else 0.0
+        min(1.0, household_device_budget / candidate_members) if candidate_members else 0.0
     )
     covered = 0
-    for household in shared:
+    for household in device_candidates:
         if covered < household_device_budget and rng.random() < device_probability:
             household.shares_device = True
             covered += household.member_count
@@ -525,7 +599,7 @@ def _draw_legit_cohort(
     ]
 
     # Grupos de aparelho entre pessoas únicas: dividem o aparelho, não o
-    # endereço (colegas de trabalho — P3 falha nesse sentido também).
+    # endereço nem o pagador (colegas de trabalho — P3 falha nesse sentido).
     workgroup_sizes: list[int] = []
     remaining = single_count
     while covered < shared_device_target and remaining >= min(_WORKGROUP_SIZES):
@@ -539,11 +613,12 @@ def _draw_legit_cohort(
     # na mesma ordem — a sequência de consumo do rng é determinística.
     members: list[_Member] = []
     for index, household in enumerate(households):
-        for _ in range(household.member_count):
+        for position in range(household.member_count):
             members.append(
                 _Member(
                     profile=household.profile,
                     household_index=index,
+                    household_position=position,
                     device_group=None,
                     order_value=_draw_order_value(rng, min_order_cents=min_order_cents),
                     conversion_draw=rng.random(),
@@ -571,54 +646,94 @@ def _draw_legit_cohort(
         if member.profile is not CohortProfile.SINGLE:
             member.device_group = group_of_household.get(member.household_index)
 
-    return _LegitCohort(
-        members=members,
-        household_count=len(households),
-        device_group_count=group_count,
-    )
+    return _LegitCohort(members=members, households=households, device_group_count=group_count)
 
 
-def _draw_bot_seeds(
-    rng: random.Random,
-    *,
-    count: int,
-    tactic_signal: str,
-    min_order_cents: int,
-) -> list[_BotSeed]:
-    """Identidades provisórias do bot na rodada.
+def _legit_signals(cohort: _LegitCohort, identities: _Identities) -> list[Signals]:
+    """Sinais tipados da coorte, na ordem dos membros.
 
-    Cada conta nasce com o sinal da tática escolhida e pedidos acima do
-    mínimo configurado (até 3× o mínimo). Aparelho e endereço vêm de pool
-    compartilhado com a coorte e são únicos por conta — identidade nova a
-    cada cadastro, o comportamento do emulador (config.tactics.catalog).
-    Reuso deliberado de identidade é decisão de tática e cabe ao executor,
-    não à geração da população.
+    Cada pessoa tem e-mail, telefone e CPF próprios. Endereço é do
+    domicílio; aparelho é do grupo (quando divide) ou próprio. O pagador é a
+    própria pessoa, exceto em família que divide pagamento: aí o primeiro
+    membro (o responsável) paga a conta dos demais.
     """
 
-    return [
-        _BotSeed(
-            signals=frozenset({tactic_signal}),
-            order_value=rng.randint(min_order_cents + 1, min_order_cents * 3) / 100,
-        )
-        for _ in range(count)
+    address_of_household = [identities.address() for _ in cohort.households]
+    device_of_group = [identities.device() for _ in range(cohort.device_group_count)]
+    people = [
+        (identities.email(), identities.phone(), identities.cpf()) for _ in cohort.members
     ]
+    responsible_cpf: dict[int, str] = {}
+    for member, (_, _, cpf) in zip(cohort.members, people):
+        if member.household_position == 0:
+            responsible_cpf[member.household_index] = cpf
+
+    signals: list[Signals] = []
+    for member, (email, phone, cpf) in zip(cohort.members, people):
+        household = cohort.households[member.household_index]
+        device_id = (
+            device_of_group[member.device_group]
+            if member.device_group is not None
+            else identities.device()
+        )
+        payer_id = responsible_cpf[member.household_index] if household.shares_payer else cpf
+        signals.append(
+            Signals(
+                email=email,
+                phone=phone,
+                cpf=cpf,
+                device_id=device_id,
+                address=address_of_household[member.household_index],
+                payer_id=payer_id,
+            )
+        )
+    return signals
+
+
+def _bot_signals(
+    tactic: TacticId,
+    *,
+    identities: _Identities,
+    operator: BotOperator,
+) -> Signals:
+    """Sinais de uma conta do bot conforme a tática (contrato da I-03)."""
+
+    if tactic is TacticId.SMS_CPF:
+        device_id, cpf, payer_id = operator.device_id, identities.cpf(), operator.payer_id
+    elif tactic is TacticId.SMS_CPF_EMULATOR:
+        device_id, cpf, payer_id = identities.device(), identities.cpf(), operator.payer_id
+    elif tactic is TacticId.MULE:
+        mule_cpf = identities.cpf()
+        device_id, cpf, payer_id = identities.device(), mule_cpf, mule_cpf
+    else:  # pragma: no cover - TacticId é fechado
+        raise ValueError(f"tactic: tática fora do catálogo: {tactic!r}")
+    return Signals(
+        email=identities.email(),
+        phone=identities.phone(),
+        cpf=cpf,
+        device_id=device_id,
+        address=identities.address(),
+        payer_id=payer_id,
+    )
 
 
 def generate_round_scenario(
     config: SimulationConfig,
-    round_number: int,
     *,
-    bot_count: int,
-    tactic_signal: str,
+    tactic: TacticId,
+    volume: int,
+    round_number: int,
+    rng: random.Random | None = None,
 ) -> RoundScenario:
     """Gera a população da rodada e a verdade de campo correspondente.
 
-    Determinística: mesma ``master_seed`` e mesmos parâmetros devolvem
-    exatamente as mesmas contas, sinais, pedidos e rótulos (ADR-007). A
-    coorte legítima é nova a cada rodada (clientes novos); o fraudador é a
-    mesma pessoa em todas. ``tactic_signal`` é o sinal da tática escolhida
-    pelo bot na rodada (``config.tactics.catalog``) e ``bot_count`` é o
-    volume escolhido — decisões do bot, não da geração.
+    ``tactic`` e ``volume`` são decisões do bot na rodada; a geração só
+    materializa as contas com os sinais que a tática produz (sem marcá-la).
+    ``rng`` é o fluxo da rodada; por padrão, ``scenarios_rng(seed mestra,
+    round_number)``. Determinística: mesma seed e mesmos parâmetros devolvem
+    exatamente as mesmas contas, sinais, pagadores, pedidos e rótulos
+    (ADR-007). A coorte legítima é nova a cada rodada (clientes novos); o
+    fraudador é a mesma pessoa em todas, com o mesmo operador.
 
     Levanta ``ValueError`` em parâmetros inválidos ou configuração de outro
     tipo.
@@ -626,42 +741,41 @@ def generate_round_scenario(
 
     if not isinstance(config, SimulationConfig):
         raise ValueError(f"config: esperado SimulationConfig, obtido {type(config).__name__}")
+    if not isinstance(tactic, TacticId):
+        raise ValueError(f"tactic: esperado TacticId, obtido {tactic!r}")
+    _require_non_negative_int(volume, "volume")
     _require_positive_int(round_number, "round_number")
-    _require_non_negative_int(bot_count, "bot_count")
-    _require_text(tactic_signal, "tactic_signal")
+    if rng is None:
+        rng = scenarios_rng(config.seeds.master, round_number)
+    elif not isinstance(rng, random.Random):
+        raise ValueError("rng: esperado random.Random")
 
-    rng = scenarios_rng(config.seeds.master, round_number)
     rounds = config.rounds
     min_order_cents = reais_to_cents(config.coupon.min_order)
+    operator = bot_operator(config.seeds.master)
 
     legit = _draw_legit_cohort(
         rng,
-        count=rounds.legit_customers,
+        count=int(rounds.legit_customers),
         shared_device_pct=rounds.shared_device_pct,
         shared_address_pct=rounds.shared_address_pct,
         min_order_cents=min_order_cents,
     )
-    bot_seeds = _draw_bot_seeds(
-        rng,
-        count=bot_count,
-        tactic_signal=tactic_signal,
-        min_order_cents=min_order_cents,
+    # Sinais da coorte antes de qualquer sorteio que dependa do bot: a mesma
+    # seed dá os mesmos clientes legítimos, seja qual for a tática ou o volume.
+    identities = _Identities(
+        rng, reserved=frozenset({operator.payer_id, operator.device_id})
     )
+    legit_signals = _legit_signals(legit, identities)
+    bot_orders = [
+        rng.randint(min_order_cents + 1, min_order_cents * 3) / 100 for _ in range(volume)
+    ]
 
-    # Identificadores saem de pools embaralhados pela seed: a ordem dos ids
+    # Identificadores de conta saem de um pool embaralhado pela seed: a ordem
     # não revela quem é bot nem quem divide aparelho ou endereço com quem.
-    total_accounts = len(legit.members) + len(bot_seeds)
+    total_accounts = len(legit.members) + volume
     account_ids = [f"acc_r{round_number:02d}_{index:04d}" for index in range(total_accounts)]
     rng.shuffle(account_ids)
-    device_ids = [
-        f"d{index:04d}"
-        for index in range(1, legit.device_group_count + len(legit.members) + len(bot_seeds) + 1)
-    ]
-    rng.shuffle(device_ids)
-    address_ids = [
-        f"e{index:04d}" for index in range(1, legit.household_count + len(bot_seeds) + 1)
-    ]
-    rng.shuffle(address_ids)
 
     labels: dict[str, Label] = {}
     accounts_by_person: dict[str, list[str]] = {}
@@ -669,19 +783,12 @@ def generate_round_scenario(
     profile_of_person: dict[str, CohortProfile] = {}
 
     legit_plans: list[LegitPlan] = []
-    for index, member in enumerate(legit.members):
+    for index, (member, signals) in enumerate(zip(legit.members, legit_signals)):
         account_id = account_ids[index]
-        signals = {
-            f"device:{device_ids[legit.device_group_count + index]}",
-            f"address:{address_ids[member.household_index]}",
-        }
-        if member.device_group is not None:
-            signals.add(f"device:{device_ids[member.device_group]}")
-        account = Account(account_id=account_id, signals=frozenset(signals))
         person_id = f"person_r{round_number:02d}_{index:04d}"
         legit_plans.append(
             LegitPlan(
-                account=account,
+                account=Account(account_id=account_id, signals=signals),
                 order_value=member.order_value,
                 conversion_draw=member.conversion_draw,
             )
@@ -692,16 +799,12 @@ def generate_round_scenario(
         profile_of_person[person_id] = member.profile
 
     bot_plans: list[BotPlan] = []
-    device_offset = legit.device_group_count + len(legit.members)
-    address_offset = legit.household_count
-    for index, seed in enumerate(bot_seeds):
+    for index, order_value in enumerate(bot_orders):
         account_id = account_ids[len(legit.members) + index]
-        signals = set(seed.signals) | {
-            f"device:{device_ids[device_offset + index]}",
-            f"address:{address_ids[address_offset + index]}",
-        }
-        account = Account(account_id=account_id, signals=frozenset(signals))
-        bot_plans.append(BotPlan(account=account, order_value=seed.order_value))
+        signals = _bot_signals(tactic, identities=identities, operator=operator)
+        bot_plans.append(
+            BotPlan(account=Account(account_id=account_id, signals=signals), order_value=order_value)
+        )
         labels[account_id] = Label.FRAUDULENT
         person_of_account[account_id] = FRAUD_PERSON_ID
         accounts_by_person.setdefault(FRAUD_PERSON_ID, []).append(account_id)

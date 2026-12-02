@@ -35,12 +35,11 @@ MINIMAL_CONFIG: dict[str, object] = {
     },
     "costs": {
         "charged_per_attempt": True,
-        "tactics": {"email_disposable": 0.0, "virtual_sms_cpf": 5.0, "emulator_address": 12.0},
+        "tactics": {"sms_cpf": 5.0, "sms_cpf_emulator": 6.0, "mule": 30.0},
     },
     "seeds": {"master": 7, "streams": ["scenarios", "bot", "engine", "review", "costs"]},
     "modes": {
-        "run": "deterministic",
-        "scenario": "guided",
+        "run": "rules",
         "defense": "redesign",
         "generic_message": True,
         "attempt_limit_on": True,
@@ -50,28 +49,26 @@ MINIMAL_CONFIG: dict[str, object] = {
     "tactics": {
         "catalog": [
             {
-                "id": "email_disposable",
-                "name": "AM1 · e-mail descartável",
-                "signal": "disposable_email",
-                "description": "Cadastro com e-mail descartável.",
-                "expected_effect": "Aprovação sob B1.",
+                "id": "sms_cpf",
+                "name": "AM2 · SMS virtual + CPF vazado",
+                "description": "SMS virtual e CPF vazado novos no mesmo aparelho.",
+                "expected_effect": "Passa na B2; cai no limite por aparelho.",
             },
             {
-                "id": "virtual_sms_cpf",
-                "name": "AM2 · SMS virtual + CPF",
-                "signal": "virtual_sms_cpf",
-                "description": "Número virtual de SMS e CPF vazado.",
-                "expected_effect": "Aprovação sob B2.",
+                "id": "sms_cpf_emulator",
+                "name": "AM2 · SMS + CPF + emulador",
+                "description": "O mesmo, com aparelho emulado novo por conta.",
+                "expected_effect": "Escapa do limite por aparelho; cai no vínculo por pagador.",
             },
             {
-                "id": "emulator_address",
-                "name": "Extensão · emulador + endereço",
-                "signal": "emulator_address",
-                "description": "Emulador com novo device ID.",
-                "expected_effect": "Eleva o custo por conta aprovada.",
+                "id": "mule",
+                "name": "AM3 · laranja",
+                "description": "Laranja que empresta CPF e pagamento reais.",
+                "expected_effect": "Escapa do vínculo por pagador a custo alto.",
             },
         ]
     },
+    "verification": {"legit_pass_rate": 0.9, "bot_pass_rate": 0.2},
 }
 
 

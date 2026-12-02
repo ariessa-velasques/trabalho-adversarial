@@ -9,18 +9,24 @@ from dataclasses import FrozenInstanceError, replace
 import pytest
 
 from models.entities import (
+    SIGNAL_KINDS,
     Account,
+    AttackEntry,
+    AttackLedger,
     Attempt,
     Decision,
     Event,
     Order,
     Policy,
     Redemption,
+    Signals,
     SimulationState,
 )
 from models.enums import (
     ContestationStatus,
     EventType,
+    Label,
+    MessageMode,
     Mode,
     Outcome,
     TacticId,
@@ -32,24 +38,36 @@ from models.enums import (
 # ---------------------------------------------------------------------------
 
 
+def _signals(**overrides: str) -> Signals:
+    """Sinais tipados de uma pessoa sozinha (paga a própria conta)."""
+
+    fields = {
+        "email": "a1b2c3@mail.test",
+        "phone": "+55 55 900000001",
+        "cpf": "111.222.333-44",
+        "device_id": "dev-000000000001",
+        "address": "addr-0000000001",
+        "payer_id": "111.222.333-44",
+    }
+    fields.update(overrides)
+    return Signals(**fields)
+
+
 def _account(account_id: str = "acc_001", **overrides: object) -> Account:
-    """Conta nova e elegível, com um sinal de cadastro descartável."""
+    """Conta nova e elegível, com sinais tipados."""
 
     fields: dict[str, object] = {
         "account_id": account_id,
-        "signals": frozenset({"disposable_email"}),
+        "signals": _signals(),
     }
     fields.update(overrides)
     return Account(**fields)  # type: ignore[arg-type]
 
 
 def _policy(**overrides: object) -> Policy:
-    """Política de linha de base B1, sem os controles da AM3."""
+    """Política de linha de base do recorte (B2, controles desligados)."""
 
-    fields: dict[str, object] = {
-        "version": "pol_v1",
-        "verification": VerificationLevel.B1,
-    }
+    fields: dict[str, object] = {"version": "pol_v1"}
     fields.update(overrides)
     return Policy(**fields)  # type: ignore[arg-type]
 
@@ -59,8 +77,7 @@ def _attempt(attempt_id: str = "att_001", **overrides: object) -> Attempt:
         "attempt_id": attempt_id,
         "account_id": "acc_001",
         "round_number": 1,
-        "tactic_id": TacticId.EMAIL_DISPOSABLE,
-        "signals": frozenset({"disposable_email"}),
+        "signals": _signals(),
         "occurred_at": 0.5,
     }
     fields.update(overrides)
@@ -110,9 +127,9 @@ def test_public_outcome_vocabulary_is_closed() -> None:
 
 
 def test_mode_vocabulary_matches_execution_modes() -> None:
-    """O modo de execução é determinístico ou validação adversarial (ADR-003)."""
+    """O bot roda por regras ou por LLM (``modes.run``; I-03)."""
 
-    assert {mode.value for mode in Mode} == {"deterministic", "adversarial_validation"}
+    assert {mode.value for mode in Mode} == {"llm", "rules"}
 
 
 def test_verification_levels_are_b1_and_b2() -> None:
@@ -122,13 +139,16 @@ def test_verification_levels_are_b1_and_b2() -> None:
 
 
 def test_tactic_ids_match_the_closed_catalog() -> None:
-    """Os ids de tática espelham ``tactics.catalog`` de scenarios.json (ADR-012 §3)."""
+    """Os ids de tática espelham ``tactics.catalog`` de scenarios.json (I-03)."""
 
-    assert {tactic.value for tactic in TacticId} == {
-        "email_disposable",
-        "virtual_sms_cpf",
-        "emulator_address",
-    }
+    assert {tactic.value for tactic in TacticId} == {"sms_cpf", "sms_cpf_emulator", "mule"}
+
+
+def test_message_modes_and_labels_are_closed() -> None:
+    """Modo de mensagem da política e rótulos do avaliador (I-03)."""
+
+    assert {mode.value for mode in MessageMode} == {"detailed", "generic"}
+    assert {label.value for label in Label} == {"fraudulent", "legitimate"}
 
 
 def test_contestation_status_covers_the_am3_channel() -> None:
@@ -219,23 +239,28 @@ def test_account_is_frozen() -> None:
         account.is_eligible = False  # type: ignore[misc]
 
 
-def test_account_normalizes_signals_to_frozenset() -> None:
-    """Sinais apresentados no cadastro ficam armazenados como frozenset."""
+def test_account_requires_typed_signals() -> None:
+    """Sinais da conta são ``Signals`` tipados, não strings soltas (I-03)."""
 
-    account = Account(account_id="acc_001", signals=["disposable_email"])  # type: ignore[arg-type]
-    assert account.signals == frozenset({"disposable_email"})
-
-
-# ---------------------------------------------------------------------------
-# Attempt, Order e Redemption: validações estruturais
-# ---------------------------------------------------------------------------
+    with pytest.raises(ValueError, match="signals"):
+        Account(account_id="acc_001", signals=frozenset({"disposable_email"}))  # type: ignore[arg-type]
 
 
-def test_attempt_requires_typed_tactic() -> None:
-    """A tentativa referencia o catálogo fechado via enum, não via texto cru."""
+def test_signals_require_every_kind_in_canonical_order() -> None:
+    """Os seis sinais são obrigatórios e saem na ordem canônica (I-03)."""
 
-    with pytest.raises(ValueError, match="tactic_id"):
-        _attempt(tactic_id="email_disposable")
+    assert SIGNAL_KINDS == ("email", "phone", "cpf", "device_id", "address", "payer_id")
+    assert list(_signals().as_dict()) == list(SIGNAL_KINDS)
+    with pytest.raises(ValueError, match="signals.payer_id"):
+        _signals(payer_id=" ")
+
+
+def test_attempt_has_no_tactic_and_requires_typed_signals() -> None:
+    """A tentativa vai inteira ao motor: sem tática, só sinais tipados (I-03)."""
+
+    assert "tactic_id" not in {field.name for field in dataclasses.fields(Attempt)}
+    with pytest.raises(ValueError, match="signals"):
+        _attempt(signals=frozenset({"disposable_email"}))
 
 
 def test_attempt_rejects_round_zero() -> None:
@@ -317,20 +342,26 @@ def test_decision_requires_typed_outcome() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_policy_attempt_limit_requires_window() -> None:
-    """Limite de tentativas e janela são definidos juntos (controle da AM3)."""
+def test_policy_defaults_are_the_baseline_of_the_cut() -> None:
+    """B2 fixa, mensagem detalhada e controles desligados (I-03)."""
 
-    with pytest.raises(ValueError, match="juntos"):
-        _policy(attempt_limit=3)
-    with pytest.raises(ValueError, match="juntos"):
-        _policy(attempt_window_hours=24)
+    policy = _policy()
+    assert policy.verification is VerificationLevel.B2
+    assert policy.message_mode is MessageMode.DETAILED
+    assert (policy.device_limit, policy.payer_link, policy.payer_verification) == (
+        False,
+        False,
+        False,
+    )
+    names = {field.name for field in dataclasses.fields(Policy)}
+    assert not names & {"generic_message", "probing_detection", "contestation_channel", "attempt_limit"}
 
 
-def test_policy_rejects_non_positive_limit_or_window() -> None:
-    with pytest.raises(ValueError, match="attempt_limit"):
-        _policy(attempt_limit=0, attempt_window_hours=24)
-    with pytest.raises(ValueError, match="attempt_window_hours"):
-        _policy(attempt_limit=3, attempt_window_hours=0)
+def test_policy_rejects_untyped_controls() -> None:
+    with pytest.raises(ValueError, match="message_mode"):
+        _policy(message_mode="generic")
+    with pytest.raises(ValueError, match="payer_link"):
+        _policy(payer_link="sim")
 
 
 def test_policy_requires_typed_verification() -> None:
@@ -417,7 +448,9 @@ def test_state_persists_across_rounds() -> None:
     # Rodada 1: cadastro, sinais, janela de limite, resgate e primeira compra.
     account = _account()
     state.accounts[account.account_id] = account
-    state.used_signals[account.account_id] = frozenset({"disposable_email"})
+    state.record_attempt(_attempt())
+    state.record_decision(_decision())
+    state.record_labels({account.account_id: Label.FRAUDULENT}, {account.account_id: "person_1"})
     state.limit_windows["dev_001"] = (0.5,)
     state.budget_consumed = 20.0
     state.accounts[account.account_id] = state.accounts[
@@ -426,10 +459,9 @@ def test_state_persists_across_rounds() -> None:
     state.record_event(_event(sequence=1, round_number=1))
 
     # Rodada 2: mesmo estado — política muda, elegibilidade não reabre.
-    state.policy = replace(
-        _policy(), version="pol_v2", verification=VerificationLevel.B2
-    )
-    state.used_signals[account.account_id] |= frozenset({"virtual_sms_cpf"})
+    state.round_number = 2
+    state.policy = replace(_policy(), version="pol_v2", payer_link=True)
+    state.record_attempt(_attempt("att_002", round_number=2, occurred_at=170.0))
     state.limit_windows["dev_001"] += (170.0,)
     state.budget_consumed += 20.0
     state.record_event(
@@ -439,12 +471,12 @@ def test_state_persists_across_rounds() -> None:
     stored = state.accounts[account.account_id]
     assert stored.first_purchase_completed is True
     assert stored.is_eligible is False
-    assert state.used_signals[account.account_id] == frozenset(
-        {"disposable_email", "virtual_sms_cpf"}
-    )
+    assert [attempt.attempt_id for attempt in state.attempts] == ["att_001", "att_002"]
+    assert [decision.attempt_id for decision in state.decisions] == ["att_001"]
+    assert state.labels == {account.account_id: Label.FRAUDULENT}
     assert state.limit_windows["dev_001"] == (0.5, 170.0)
     assert state.budget_consumed == 40.0
-    assert state.policy.verification is VerificationLevel.B2
+    assert state.policy.payer_link is True
     assert [event.round_number for event in state.events] == [1, 2]
 
 
@@ -487,12 +519,44 @@ def test_motor_readable_entity_has_no_label_person_or_bot_cost_field(entity: typ
         )
 
 
-def test_tactic_appears_only_on_attempt() -> None:
-    """A tática é atribuída só na tentativa (ADR-012 §8) e não vaza ao motor."""
+def test_tactic_never_appears_in_motor_readable_entities() -> None:
+    """A tática fica só no ``AttackLedger`` e não vaza ao motor (I-03)."""
 
-    for entity in MOTOR_READABLE_ENTITIES:
+    for entity in (*MOTOR_READABLE_ENTITIES, Signals):
         names = {field.name for field in dataclasses.fields(entity)}
-        if entity is Attempt:
-            assert "tactic_id" in names
-        else:
-            assert not any("tactic" in name for name in names), entity.__name__
+        assert not any("tactic" in name for name in names), entity.__name__
+
+
+# ---------------------------------------------------------------------------
+# Registro de custo do ataque e histórico do estado (I-03)
+# ---------------------------------------------------------------------------
+
+
+def test_attack_ledger_records_once_and_sums_in_cents() -> None:
+    ledger = AttackLedger()
+    ledger.record(AttackEntry(attempt_id="att_001", tactic=TacticId.SMS_CPF, cost=5.0))
+    ledger.record(AttackEntry(attempt_id="att_002", tactic=TacticId.SMS_CPF_EMULATOR, cost=6.1))
+    assert ledger.total_cost() == 11.1
+    assert ledger.attempt_ids() == frozenset({"att_001", "att_002"})
+    with pytest.raises(ValueError, match="já registrada"):
+        ledger.record(AttackEntry(attempt_id="att_001", tactic=TacticId.MULE, cost=30.0))
+    with pytest.raises(ValueError, match="tactic"):
+        AttackEntry(attempt_id="att_003", tactic="mule", cost=30.0)  # type: ignore[arg-type]
+
+
+def test_state_rejects_repeated_attempt_and_orphan_decision() -> None:
+    state = SimulationState(run_id="run_test", policy=_policy())
+    with pytest.raises(ValueError, match="não registrada"):
+        state.record_decision(_decision())
+    state.record_attempt(_attempt())
+    with pytest.raises(ValueError, match="já registrada"):
+        state.record_attempt(_attempt())
+
+
+def test_state_rejects_conflicting_labels() -> None:
+    state = SimulationState(run_id="run_test", policy=_policy())
+    state.record_labels({"acc_001": Label.LEGITIMATE}, {"acc_001": "person_1"})
+    with pytest.raises(ValueError, match="rótulo"):
+        state.record_labels({"acc_001": Label.FRAUDULENT}, {})
+    with pytest.raises(ValueError, match="pessoa"):
+        state.record_labels({}, {"acc_001": "person_2"})

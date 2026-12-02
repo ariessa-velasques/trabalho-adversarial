@@ -56,7 +56,7 @@ npm --prefix src/views/web run build
 uv run pytest
 ```
 
-A suíte padrão roda **offline** — 163 testes, sem chamada de rede nem chave de LLM. Testes que usam o LLM externo são
+A suíte padrão roda **offline** — 199 testes, sem chamada de rede nem chave de LLM. Testes que usam o LLM externo são
 marcados com `@pytest.mark.llm` e pulados sem chave no ambiente (ADR-009). Não há linter nem CI configurados: não afirme
 que lint ou CI passam.
 
@@ -66,7 +66,7 @@ que lint ou CI passam.
 `count = 5` e a conversão base por nível em `base_conversion`), orçamentos separados de plataforma e atacante
 (`budget`), cupom (`coupon`, com desconto e mínimo — não há valores de negócio fixos em `models/`), limiares do bot
 e da AM3 (`thresholds`), custo por tática cobrado por tentativa (`costs`), sementes e fluxos (`seeds`), modos
-(`modes`), catálogo fechado de táticas (`tactics`), LLM opcional (`llm`) e arquivos de saída (`outputs`). Nenhum
+(`modes`), catálogo fechado de táticas (`tactics`), taxas da verificação de pagador (`verification`), LLM opcional (`llm`) e arquivos de saída (`outputs`). Nenhum
 segredo entra no JSON — a chave do LLM vai no `.env` (modelo em `.env.example`, com `ANTHROPIC_API_KEY` e
 `GROQ_API_KEY`; a suíte de testes nunca exige as chaves).
 

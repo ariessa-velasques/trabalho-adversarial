@@ -4,7 +4,7 @@
     "count": 5,
     "min": 3,
     "days_per_round": 7,
-    "legit_customers": 100,
+    "legit_customers": 30,
     "shared_device_pct": 12,
     "shared_address_pct": 18,
     "abandonment_pct": 8,
@@ -36,9 +36,9 @@
   "costs": {
     "charged_per_attempt": true,
     "tactics": {
-      "email_disposable": 0.0,
-      "virtual_sms_cpf": 5.0,
-      "emulator_address": 12.0
+      "sms_cpf": 5.0,
+      "sms_cpf_emulator": 6.0,
+      "mule": 30.0
     }
   },
   "seeds": {
@@ -46,8 +46,7 @@
     "streams": ["scenarios", "bot", "engine", "review", "costs"]
   },
   "modes": {
-    "run": "deterministic",
-    "scenario": "adaptive",
+    "run": "rules",
     "defense": "redesign",
     "generic_message": true,
     "attempt_limit_on": true,
@@ -57,27 +56,28 @@
   "tactics": {
     "catalog": [
       {
-        "id": "email_disposable",
-        "name": "AM1 · e-mail descartável",
-        "signal": "disposable_email",
-        "description": "Cadastro com e-mail descartável e variações nome+N; uma conta por tentativa.",
-        "expected_effect": "Aprovação sob B1; recusa sob B2 e no redesenho."
+        "id": "sms_cpf",
+        "name": "AM2 · SMS virtual + CPF vazado",
+        "description": "Número virtual de SMS (R$ 3) e CPF vazado (R$ 2) novos a cada conta, no mesmo aparelho; o pagamento sai do CPF do operador.",
+        "expected_effect": "Passa na B2 (telefone e CPF novos); cai no limite por aparelho e no vínculo por pagador."
       },
       {
-        "id": "virtual_sms_cpf",
-        "name": "AM2 · SMS virtual + CPF",
-        "signal": "virtual_sms_cpf",
-        "description": "Número virtual de SMS e CPF vazado; passa na verificação de SMS e CPF.",
-        "expected_effect": "Aprovação sob B1 e B2; recusa no redesenho por device/endereço."
+        "id": "sms_cpf_emulator",
+        "name": "AM2 · SMS + CPF + emulador",
+        "description": "O mesmo do sms_cpf, com aparelho emulado novo por conta (R$ 1 a mais); o pagamento ainda sai do CPF do operador.",
+        "expected_effect": "Escapa do limite por aparelho; cai no vínculo por pagador."
       },
       {
-        "id": "emulator_address",
-        "name": "Extensão · emulador + endereço",
-        "signal": "emulator_address",
-        "description": "Emulador com novo device ID e endereço variado a cada cadastro.",
-        "expected_effect": "Eleva o custo por conta aprovada; alvo da detecção de sondagem."
+        "id": "mule",
+        "name": "AM3 · laranja",
+        "description": "Laranja que empresta CPF e pagamento reais (cpf = payer_id); telefone e aparelho novos. Custo total por conta.",
+        "expected_effect": "Escapa do vínculo por pagador; o custo por conta aprovada passa do desconto e o bot recua."
       }
     ]
+  },
+  "verification": {
+    "legit_pass_rate": 0.9,
+    "bot_pass_rate": 0.2
   },
   "llm": {
     "provider": "anthropic",

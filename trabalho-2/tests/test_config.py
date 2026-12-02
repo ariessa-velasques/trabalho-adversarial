@@ -29,7 +29,9 @@ def test_loads_versioned_config(config: SimulationConfig) -> None:
     assert config.coupon.discount == 20.0
     assert config.coupon.min_order == 30.0
     assert config.coupon.commission_rate == 0.2
-    assert config.modes.run == "deterministic"
+    assert config.modes.run == "rules"
+    assert config.rounds.legit_customers == 30
+    assert config.verification.bot_pass_rate == 0.2
 
 
 def test_costs_match_catalog_and_are_per_attempt(config: SimulationConfig) -> None:
@@ -38,9 +40,7 @@ def test_costs_match_catalog_and_are_per_attempt(config: SimulationConfig) -> No
     catalog_ids = {tactic.id for tactic in config.tactics.catalog}
     assert catalog_ids == set(config.costs.tactics)
     assert config.costs.charged_per_attempt is True
-    assert config.costs.tactics["email_disposable"] == 0.0
-    assert config.costs.tactics["virtual_sms_cpf"] == 5.0
-    assert config.costs.tactics["emulator_address"] == 12.0
+    assert config.costs.tactics == {"sms_cpf": 5.0, "sms_cpf_emulator": 6.0, "mule": 30.0}
 
 
 def test_seed_streams_are_independent(config: SimulationConfig) -> None:
@@ -103,10 +103,10 @@ def test_missing_key_is_named_in_error(write_config, missing_key: str) -> None:
 def test_empty_tactics_cost_section_is_rejected(write_config) -> None:
     """Catálogo sem custo correspondente falha nomeando a tática."""
 
-    overrides = {"costs": {"charged_per_attempt": True, "tactics": {"email_disposable": 0.0}}}
+    overrides = {"costs": {"charged_per_attempt": True, "tactics": {"sms_cpf": 5.0}}}
     with pytest.raises(ConfigError) as excinfo:
         write_config(MINIMAL_CONFIG, overrides)
-    assert "virtual_sms_cpf" in str(excinfo.value)
+    assert "sms_cpf_emulator" in str(excinfo.value)
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +126,8 @@ def test_empty_tactics_cost_section_is_rejected(write_config) -> None:
         ("coupon.discount", -1, "maior que zero"),
         ("coupon.commission_rate", 1.5, "entre 0 e 1"),
         ("rounds.shared_device_pct", 101, "entre 0 e 100"),
-        ("modes.run", "streamlit", "deterministic"),
+        ("modes.run", "deterministic", "rules"),
+        ("verification.bot_pass_rate", 1.5, "entre 0 e 1"),
         ("modes.defense", "B3", "B1"),
         ("costs.charged_per_attempt", "sim", "booleano"),
         ("seeds.master", "42", "inteiro"),
@@ -158,7 +159,6 @@ def test_unknown_tactic_in_catalog_is_rejected(write_config) -> None:
             {
                 "id": "phone_farm",
                 "name": "Phone farm",
-                "signal": "device_farm",
                 "description": "Fazenda de aparelhos.",
                 "expected_effect": "—fora do catálogo fechado.",
             },
@@ -307,3 +307,26 @@ def test_minimal_config_copy_is_independent(write_config) -> None:
     snapshot = copy.deepcopy(MINIMAL_CONFIG)
     write_config(MINIMAL_CONFIG, {"rounds": {"count": 5}})
     assert MINIMAL_CONFIG == snapshot
+
+
+def test_verification_section_is_required(write_config) -> None:
+    """As taxas de verificação da I-05 vêm da configuração (I-03)."""
+
+    raw = {key: value for key, value in MINIMAL_CONFIG.items() if key != "verification"}
+    with pytest.raises(ConfigError) as excinfo:
+        write_config(raw)
+    assert "verification" in str(excinfo.value)
+
+
+def test_cost_for_tactic_outside_the_enum_is_rejected(write_config) -> None:
+    """Custo de tática fora de ``TacticId`` falha nomeando a tática (I-03)."""
+
+    overrides = {
+        "costs": {
+            "charged_per_attempt": True,
+            "tactics": {"sms_cpf": 5.0, "sms_cpf_emulator": 6.0, "mule": 30.0, "email_disposable": 0.0},
+        }
+    }
+    with pytest.raises(ConfigError) as excinfo:
+        write_config(MINIMAL_CONFIG, overrides)
+    assert "email_disposable" in str(excinfo.value)

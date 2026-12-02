@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from models.enums import VerificationLevel
+from models.enums import Mode, TacticId, VerificationLevel
 
 #: Seções obrigatórias do esquema (ADR-005 §3). ``llm`` e ``outputs`` são opcionais.
 REQUIRED_SECTIONS: tuple[str, ...] = (
@@ -27,13 +27,14 @@ REQUIRED_SECTIONS: tuple[str, ...] = (
     "seeds",
     "modes",
     "tactics",
+    "verification",
 )
 OPTIONAL_SECTIONS: tuple[str, ...] = ("llm", "outputs")
 
-_RUN_MODES: tuple[str, ...] = ("deterministic", "adversarial_validation")
-_SCENARIO_MODES: tuple[str, ...] = ("adaptive", "guided")
+_RUN_MODES: tuple[str, ...] = tuple(mode.value for mode in Mode)
 _DEFENSES: tuple[str, ...] = ("B1", "B2", "redesign")
 _LLM_PROVIDERS: tuple[str, ...] = ("anthropic", "groq")
+_TACTIC_IDS: tuple[str, ...] = tuple(tactic.value for tactic in TacticId)
 
 
 class ConfigError(ValueError):
@@ -127,7 +128,6 @@ class ModesConfig:
     """Modos de execução e controles ligados/desligados."""
 
     run: str
-    scenario: str
     defense: str
     generic_message: bool
     attempt_limit_on: bool
@@ -137,11 +137,14 @@ class ModesConfig:
 
 @dataclass(frozen=True)
 class TacticSpec:
-    """Entrada do catálogo fechado de táticas (ADR-003 §1)."""
+    """Entrada do catálogo fechado de táticas (ADR-003 §1; I-03).
+
+    Sem campo de sinal: a tática não marca a conta. O que muda entre as
+    táticas são os sinais gerados em ``models/scenarios.py``.
+    """
 
     id: str
     name: str
-    signal: str
     description: str
     expected_effect: str
 
@@ -149,6 +152,18 @@ class TacticSpec:
 @dataclass(frozen=True)
 class TacticsConfig:
     catalog: tuple[TacticSpec, ...]
+
+
+@dataclass(frozen=True)
+class VerificationConfig:
+    """Taxas de aprovação na verificação de pagador (usadas pela I-05).
+
+    ``legit_pass_rate`` é a fração de clientes legítimos que passam;
+    ``bot_pass_rate`` é a fração de contas do bot sem laranja que passam.
+    """
+
+    legit_pass_rate: float
+    bot_pass_rate: float
 
 
 @dataclass(frozen=True)
@@ -184,6 +199,7 @@ class SimulationConfig:
     seeds: SeedsConfig
     modes: ModesConfig
     tactics: TacticsConfig
+    verification: VerificationConfig
     llm: LlmConfig
     outputs: OutputsConfig
     source_path: str
@@ -432,6 +448,12 @@ def _parse_costs(raw: dict[str, Any], source: Path) -> CostsConfig:
         tactic_id: _expect(tactics_raw, source, "costs.tactics", tactic_id, _non_negative, "número maior ou igual a zero")
         for tactic_id in sorted(tactics_raw)
     }
+    unknown = sorted(set(tactics) - set(_TACTIC_IDS))
+    if unknown:
+        raise ConfigError(
+            f"{source}: chave desconhecida 'costs.tactics.{unknown[0]}' "
+            f"(esperadas: {', '.join(_TACTIC_IDS)})"
+        )
     return CostsConfig(
         charged_per_attempt=_expect(
             raw, source, owner, "charged_per_attempt", _is_bool, "booleano (custo por tentativa)"
@@ -459,7 +481,6 @@ def _parse_modes(raw: dict[str, Any], source: Path) -> ModesConfig:
     _reject_unknown(raw, source, owner, tuple(ModesConfig.__dataclass_fields__))
     return ModesConfig(
         run=_expect(raw, source, owner, "run", _enum(_RUN_MODES), _enum_desc(_RUN_MODES)),
-        scenario=_expect(raw, source, owner, "scenario", _enum(_SCENARIO_MODES), _enum_desc(_SCENARIO_MODES)),
         defense=_expect(raw, source, owner, "defense", _enum(_DEFENSES), _enum_desc(_DEFENSES)),
         generic_message=_expect(raw, source, owner, "generic_message", _is_bool, "booleano"),
         attempt_limit_on=_expect(raw, source, owner, "attempt_limit_on", _is_bool, "booleano"),
@@ -485,7 +506,7 @@ def _parse_tactics(raw: dict[str, Any], source: Path) -> TacticsConfig:
                 f"{source}: chave '{key}' inválida (esperado: objeto de tática; obtido: {_describe(entry)})"
             )
         _reject_unknown(entry, source, key, tuple(TacticSpec.__dataclass_fields__))
-        tactic_id = _expect(entry, source, key, "id", _is_text, "texto não vazio")
+        tactic_id = _expect(entry, source, key, "id", _enum(_TACTIC_IDS), _enum_desc(_TACTIC_IDS))
         if tactic_id in seen:
             raise ConfigError(
                 f"{source}: chave '{key}.id' duplicada (esperado: id único no catálogo; obtido: '{tactic_id}')"
@@ -495,12 +516,20 @@ def _parse_tactics(raw: dict[str, Any], source: Path) -> TacticsConfig:
             TacticSpec(
                 id=tactic_id,
                 name=_expect(entry, source, key, "name", _is_text, "texto não vazio"),
-                signal=_expect(entry, source, key, "signal", _is_text, "texto não vazio"),
                 description=_expect(entry, source, key, "description", _is_text, "texto não vazio"),
                 expected_effect=_expect(entry, source, key, "expected_effect", _is_text, "texto não vazio"),
             )
         )
     return TacticsConfig(catalog=tuple(specs))
+
+
+def _parse_verification(raw: dict[str, Any], source: Path) -> VerificationConfig:
+    owner = "verification"
+    _reject_unknown(raw, source, owner, tuple(VerificationConfig.__dataclass_fields__))
+    return VerificationConfig(
+        legit_pass_rate=_expect(raw, source, owner, "legit_pass_rate", _fraction, "fração entre 0 e 1"),
+        bot_pass_rate=_expect(raw, source, owner, "bot_pass_rate", _fraction, "fração entre 0 e 1"),
+    )
 
 
 def _parse_llm(raw: dict[str, Any], source: Path) -> LlmConfig:
@@ -596,6 +625,7 @@ def load_config(path: str | Path) -> SimulationConfig:
         seeds=_parse_seeds(_section(raw, "seeds", source), source),
         modes=_parse_modes(_section(raw, "modes", source), source),
         tactics=tactics,
+        verification=_parse_verification(_section(raw, "verification", source), source),
         llm=_parse_llm(llm_raw, source),
         outputs=_parse_outputs(outputs_raw, source),
         source_path=str(source),

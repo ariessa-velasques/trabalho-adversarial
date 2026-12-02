@@ -127,9 +127,9 @@ class Checkout:
     def register_attempt(self, attempt: Attempt) -> Account:
         """Registra a conta no cadastro (PE1) e anexa o evento de conta criada.
 
-        A conta nasce elegível, com os sinais apresentados na tentativa; os
-        sinais acumulam em ``state.used_signals`` para a detecção de
-        relações pelo motor (ADR-011 §5). Levanta ``ValueError`` em
+        A conta nasce elegível, com os sinais apresentados na tentativa; a
+        tentativa entra em ``state.attempts``, de onde a ``OperationalView``
+        monta o histórico de sinais para o motor (ADR-011 §5). Levanta ``ValueError`` em
         tentativa inválida ou conta já registrada.
         """
 
@@ -141,7 +141,7 @@ class Checkout:
             )
         account = Account(account_id=attempt.account_id, signals=attempt.signals)
         self.state.accounts[account.account_id] = account
-        self.state.used_signals[account.account_id] = frozenset(attempt.signals)
+        self.state.record_attempt(attempt)
         account_created(self.state, attempt)
         return account
 
@@ -164,6 +164,10 @@ class Checkout:
             raise ValueError(
                 f"account {attempt.account_id}: cadastro (PE1) ausente antes da decisão"
             )
+        # Nova tentativa de conta já cadastrada (outro pedido): entra no
+        # histórico antes da decisão, para o motor e as projeções a verem.
+        if not self.state.has_attempt(attempt.attempt_id):
+            self.state.record_attempt(attempt)
         decision = self.engine.decide(attempt, self.state)
         if not isinstance(decision, Decision):
             raise ValueError(
@@ -174,6 +178,7 @@ class Checkout:
                 f"decision {decision.attempt_id!r}: diverge da tentativa "
                 f"{attempt.attempt_id!r}"
             )
+        self.state.record_decision(decision)
         coupon_decided(self.state, attempt, decision)
         if decision.outcome is Outcome.VERIFICATION_REQUIRED:
             verification_requested(self.state, attempt, decision)
@@ -243,17 +248,16 @@ class Checkout:
             # motivo vive na mensagem interna, não no vocabulário. Não há
             # conclusão nem débito.
             outcome = Outcome.COUPON_ALREADY_USED
-            coupon_decided(
-                self.state,
-                attempt,
+            refusal = self.state.record_decision(
                 Decision(
                     attempt_id=attempt.attempt_id,
                     outcome=outcome,
                     public_message="Não foi possível aplicar o cupom a este pedido.",
                     internal_reason="first_purchase_completed",
                     policy_version=self.state.policy.version,
-                ),
+                )
             )
+            coupon_decided(self.state, attempt, refusal)
             return outcome
 
         discount = discount_cents(
@@ -285,17 +289,16 @@ class Checkout:
                 remaining_cents=remaining_cents,
                 requested_discount_cents=discount,
             )
-            coupon_decided(
-                self.state,
-                attempt,
+            refusal = self.state.record_decision(
                 Decision(
                     attempt_id=attempt.attempt_id,
                     outcome=Outcome.RATE_LIMITED,
                     public_message=GENERIC_UNAVAILABLE_MESSAGE,
                     internal_reason="budget_exhausted",
                     policy_version=self.state.policy.version,
-                ),
+                )
             )
+            coupon_decided(self.state, attempt, refusal)
             return Outcome.RATE_LIMITED
 
         # Débito único: concluído o pedido, a conta perde a elegibilidade de

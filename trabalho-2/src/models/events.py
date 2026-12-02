@@ -90,7 +90,8 @@ def _check_state_and_attempt(state: SimulationState, attempt: Attempt) -> None:
 def account_created(state: SimulationState, attempt: Attempt) -> Event:
     """Cadastro concluído (PE1): conta registrada com os sinais apresentados.
 
-    Os sinais saem ordenados para o log ser determinístico (ADR-007 §6).
+    Os sinais saem na ordem canônica de ``SIGNAL_KINDS`` para o log ser
+    determinístico (ADR-007 §6).
     """
 
     _check_state_and_attempt(state, attempt)
@@ -100,7 +101,7 @@ def account_created(state: SimulationState, attempt: Attempt) -> Event:
         round_number=attempt.round_number,
         occurred_at=attempt.occurred_at,
         account_id=attempt.account_id,
-        payload={"attempt_id": attempt.attempt_id, "signals": sorted(attempt.signals)},
+        payload={"attempt_id": attempt.attempt_id, "signals": attempt.signals.as_dict()},
     )
 
 
