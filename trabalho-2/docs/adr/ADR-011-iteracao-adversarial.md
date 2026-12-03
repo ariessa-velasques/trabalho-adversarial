@@ -3,7 +3,12 @@
 ## Status
 
 Aceita — 18/11/2026 — atualizada em 20/11/2026: cenário de referência com 5–6 rodadas, vocabulário público de respostas
-e gatilho de recuo por ROI (ADR-012).
+e gatilho de recuo por ROI (ADR-012). **Emendada em 03/12/2026 pelas ADR-015 e ADR-016:** o recorte é AM2 → AM3 com o
+motor já em B2; as rodadas são **mínimo 3, máximo 5** (a parada antecipada só vale a partir da 3ª); a orquestração é
+um `Workflow` + `Loop` do Agno; a adaptação do motor é feita pelo analista, que muda **uma alavanca por rodada**
+(defesa do T1 → `payer_link` → `payer_verification`); a sondagem deixa de ser regra por tentativa e vira métrica entre
+rodadas do analista; o bot troca de tática antes de recuar (recuar = volume 0). Onde o texto abaixo divergir, valem
+as ADR-015 e ADR-016.
 
 ## Contexto
 

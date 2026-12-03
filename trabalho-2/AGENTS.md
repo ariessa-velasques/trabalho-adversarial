@@ -7,18 +7,25 @@ Em caso de conflito, prevalecem as regras da raiz e os documentos em `docs/`.
 
 Implementar um **simulador do resgate do cupom `BEMVINDO`** no PedeJá, com dois agentes:
 
-- **bot caçador de cupons** (A1 conta única / A2 multicontas), que pode usar regras ou um LLM externo opcional;
-- **motor antifraude** (B1 verificação leve / B2 verificação rígida), determinístico e auditável.
+- **bot caçador de cupons** (A2 multicontas com sinais comprados): `Agent` do Agno que escolhe a tática e o volume da
+  rodada (LLM no modo `llm`, regras equivalentes no modo `rules`);
+- **motor antifraude** já em **B2** (verificação rígida): regras determinísticas e auditáveis decidem cada tentativa,
+  e um `Agent` **analista** escolhe a política da próxima rodada (ADR-016).
+
+O recorte é o trecho **AM2 → AM3** do Trabalho 1 e responde ao feedback do professor: o limite por dispositivo não
+segura um bot com emulador, e o vínculo das contas pelo **titular do pagamento** segura (ADR-015).
 
 O simulador executa **pelo menos três rodadas conectadas** e demonstra o ciclo **ação → resposta → observação →
-adaptação**. É um protótipo local, em um único processo, sem serviços externos obrigatórios.
+adaptação**, orquestradas por um `Workflow` + `Loop` do Agno. É um protótipo local, em um único processo; o único
+serviço externo é o provedor de LLM no modo `llm`, nunca exigido pelos testes.
 
 ## 2. Fontes de verdade
 
 - `docs/Enunciado.md` — requisitos e critérios de avaliação. **Somente leitura.**
 - `docs/Trabalho1.md` — §3 (rodadas), §4.5 (AM3), §5 (redesenho) e §6 (arquitetura). **Somente leitura.**
 - `docs/Aula 10+11+12.pdf` — conceitos de Agno. **Somente leitura.**
-- `docs/adr/ADRs.md` e `docs/adr/ADR-001..014` — decisões de arquitetura e tecnologia.
+- `docs/adr/ADRs.md` e `docs/adr/ADR-001..016` — decisões de arquitetura e tecnologia (a ADR-002 foi substituída pela
+  ADR-016; a ADR-014 está adiada).
 
 Se código e documento divergirem, adapte o código e registre a divergência; não edite os documentos somente leitura.
 
@@ -65,8 +72,14 @@ Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o
 ## 5. Arquitetura
 
 - **MVC simples:** `models/` (M), `views/` (V) e `controllers/` (C).
-- A view é o app **React + TypeScript** em `src/views/web/`; `src/views/app.py` só serve o build estático. A UI recebe
-  dados tipados de `src/views/web/src/data/`, cuja porta é a interface `SimulatorSource` (`data/source.ts`).
+- **A demonstração é headless** (terminal + gráfico, ADR-013). O app **React + TypeScript** em `src/views/web/` fica
+  versionado, mas **adiado** (ADR-014): só volta, como experimental, se ler o `events.jsonl` de uma execução real.
+- **Camada de agentes (ADR-016):** `agents/bot.py` e o analista do motor são `Agent` do Agno (modelo + ferramentas +
+  memória + hooks, decisão estruturada); `agents/engine.py` decide cada tentativa por regras, pela interface
+  `decide(attempt, operational_view, policy)`. As rodadas são um `Workflow` + `Loop` em `controllers/rounds.py`. Não
+  usamos `Team`, RAG nem AgentOS obrigatório.
+- **Ferramentas dos agentes** devolvem só contagens (nada de CPF, `payer_id` ou `account_id`); bot:
+  `get_round_result`, `record_decision`; analista: `get_operational_metrics`, `propose_policy`.
 - `agents/` e `evaluation/` ficam **fora do MVC**: são atores de domínio e avaliador isolado, respectivamente.
 - Direção das dependências:
 
@@ -97,13 +110,20 @@ Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o
 - Uma conta que concluiu a primeira compra **nunca** volta a ser elegível.
 - Rodadas conectadas com estado persistindo entre elas: **mínimo 3, máximo 5** (`rounds.min`/`rounds.count` na
   config; a conversão base 70 %/55 % da coorte vem de `rounds.base_conversion`).
-- Controles da AM3: **mensagem genérica**, **limite de 3 tentativas por 24 h simuladas**, **detecção de sondagem** e
-  **canal de contestação**.
-- Configurações de defesa comparadas: **B1 fixa**, **B2 fixa** e o **redesenho da seção 5**.
+- O motor começa em **B2**, que já recusa telefone, CPF e dispositivo repetidos. A `Policy` tem três alavancas, que o
+  analista liga **uma por rodada**, da de menor atrito para o legítimo à de maior (ADR-015):
+  1. defesa do T1: `message_mode = generic` + `device_limit` (3 tentativas por 24 h simuladas);
+  2. `payer_link`: pagador (`payer_id`, CPF de quem paga) já visto em outra conta ou diferente do CPF da conta → recusa;
+  3. `payer_verification`: pagador repetido vai para verificação em vez de recusa (suavização para famílias).
+- Verificação tem saída: o legítimo passa com `verification.legit_pass_rate`; o bot sem laranja com
+  `verification.bot_pass_rate`.
+- Táticas e custos totais por tentativa (`costs.tactics`): `sms_cpf` R$ 5, `sms_cpf_emulator` R$ 6, `mule` R$ 30.
+- O bot troca de tática antes de recuar (recuar = volume 0) e mede o ROI pela **última rodada**. Gasto com 0 aprovações
+  = custo por aprovada infinito ("sem aprovação"), nunca divisão por zero.
 - O bot vê apenas suas ações, recursos e respostas públicas. O motor vê sinais e histórico operacional. Rótulos e o mapa
   pessoa↔conta pertencem ao avaliador.
-- O LLM é opcional e fica no modo `llm`; a chave vai no `.env` e **nunca** é exigida pelos testes. O padrão é o modo
-  `rules`.
+- O LLM é o caminho principal da demonstração (modo `llm`); a chave vai no `.env` e **nunca** é exigida pelos testes,
+  que rodam no modo `rules`.
 - Registre `master_seed`, hash da configuração, `run_id` e transcript do LLM para reprodução e replay.
 
 ## 7. Ordem de implementação
@@ -148,10 +168,11 @@ configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offl
 ## 10. Onde olhar
 
 - [`docs/adr/ADRs.md`](docs/adr/ADRs.md) — índice e mapa de rastreabilidade.
-- ADR-002 — Agno como harness.
-- ADR-003 — LLM no nível da tática.
+- ADR-003 — LLM no nível da tática (emendada pela ADR-016).
 - ADR-006 — separação de informação.
 - ADR-007 — reprodutibilidade e replay.
 - ADR-010 — organização MVC.
 - ADR-011 — protocolo da rodada e adaptação.
-- ADR-014 — frontend React/TypeScript e substituição do Streamlit.
+- ADR-014 — frontend React/TypeScript (adiada).
+- ADR-015 — resposta ao feedback: vínculo pelo titular do pagamento.
+- ADR-016 — agentes Agno conforme as aulas (substitui a ADR-002).

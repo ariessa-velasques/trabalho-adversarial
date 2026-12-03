@@ -6,6 +6,9 @@ Aceita — 18/11/2026 — ajusta o layout de pacotes da ADR-001 e os caminhos ci
 Emendada em 20/11/2026: mapa do Plano de Tarefas do Grupo 9 para os módulos e entrada headless `main.py` (ADR-013).
 Emendada em 20/11/2026: a view Streamlit é substituída pelo frontend React/TypeScript em `src/views/web/` (ADR-014);
 models, agents, controllers e evaluation não mudam.
+Emendada em 03/12/2026: com a ADR-014 adiada, a demonstração não depende de `views/`; o controller é chamado pelo
+entrypoint headless (`controllers.cli:main`, ADR-013) e a camada de agentes segue a ADR-016 (bot e analista `Agent`,
+motor em regras).
 
 ## Contexto
 
