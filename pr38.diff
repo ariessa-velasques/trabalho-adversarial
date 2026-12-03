@@ -1,0 +1,2744 @@
+diff --git a/trabalho-2/AGENTS.md b/trabalho-2/AGENTS.md
+index e34a4cf..b583406 100644
+--- a/trabalho-2/AGENTS.md
++++ b/trabalho-2/AGENTS.md
+@@ -35,9 +35,12 @@ Se código e documento divergirem, adapte o código e registre a divergência; n
+   "adiada" na I-02.
+ - `src/views/app.py` serve o build estático do front (`uv run python -m views.app`). O console script `trabalho-2`
+   foi **removido na I-01** (dependia do front) e volta na I-08 apontando para o `main.py` do simulador.
+-- `models/` (config, entidades, enums, regras do cupom, cenários, eventos e checkout) e `tests/` (163 testes offline)
+-  estão implementados. `agents/`, `controllers/` e `evaluation/` continuam esqueletos; `models/observations.py`
+-  (projeções `PublicView`/`OperationalView`/`EvaluationView`) pertence à I-03 (#28).
++- `models/` (config, entidades, enums, regras do cupom, cenários, eventos, checkout e as projeções
++  `PublicView`/`OperationalView`/`EvaluationView` em `models/observations.py`) e `tests/` (199 testes offline) estão
++  implementados. `agents/`, `controllers/` e `evaluation/` continuam esqueletos.
++- Contrato da I-03 (#28): sinais tipados (`Signals`: `email`, `phone`, `cpf`, `device_id`, `address`, `payer_id`) em
++  `Account` e `Attempt`; `Attempt` não tem tática — o vínculo tentativa → tática fica no `AttackLedger` do
++  `SimulationState`; táticas `sms_cpf`, `sms_cpf_emulator` e `mule`; modos `rules` e `llm`.
+ 
+ ## 4. Comandos
+ 
+@@ -50,7 +53,7 @@ npm --prefix src/views/web run dev       # Vite com recarga
+ npm --prefix src/views/web run typecheck # tsc estrito
+ npm --prefix src/views/web run build     # gera src/views/web/dist
+ uv run python -m views.app               # serve o build do front em :8501
+-uv run pytest                            # suíte offline (163 testes)
++uv run pytest                            # suíte offline (199 testes)
+ uv build --wheel
+ ```
+ 
+@@ -98,8 +101,8 @@ Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o
+ - Configurações de defesa comparadas: **B1 fixa**, **B2 fixa** e o **redesenho da seção 5**.
+ - O bot vê apenas suas ações, recursos e respostas públicas. O motor vê sinais e histórico operacional. Rótulos e o mapa
+   pessoa↔conta pertencem ao avaliador.
+-- O LLM é opcional e fica no modo `adversarial_validation`; a chave vai no `.env` e **nunca** é exigida pelos testes. O
+-  padrão é o modo `deterministic`.
++- O LLM é opcional e fica no modo `llm`; a chave vai no `.env` e **nunca** é exigida pelos testes. O padrão é o modo
++  `rules`.
+ - Registre `master_seed`, hash da configuração, `run_id` e transcript do LLM para reprodução e replay.
+ 
+ ## 7. Ordem de implementação
+@@ -127,7 +130,7 @@ Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o
+ A suíte padrão roda **offline**. Testes que usam LLM são marcados como `llm` e pulados sem chave.
+ 
+ O frontend tem verificação de tipos (`npm --prefix src/views/web run typecheck`) e build. Não há linter ou CI
+-configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offline com 163 testes.
++configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offline com 199 testes.
+ 
+ ## 9. Não faça
+ 
+diff --git a/trabalho-2/README.md b/trabalho-2/README.md
+index 9365d80..905a885 100644
+--- a/trabalho-2/README.md
++++ b/trabalho-2/README.md
+@@ -56,7 +56,7 @@ npm --prefix src/views/web run build
+ uv run pytest
+ ```
+ 
+-A suíte padrão roda **offline** — 163 testes, sem chamada de rede nem chave de LLM. Testes que usam o LLM externo são
++A suíte padrão roda **offline** — 199 testes, sem chamada de rede nem chave de LLM. Testes que usam o LLM externo são
+ marcados com `@pytest.mark.llm` e pulados sem chave no ambiente (ADR-009). Não há linter nem CI configurados: não afirme
+ que lint ou CI passam.
+ 
+@@ -66,7 +66,7 @@ que lint ou CI passam.
+ `count = 5` e a conversão base por nível em `base_conversion`), orçamentos separados de plataforma e atacante
+ (`budget`), cupom (`coupon`, com desconto e mínimo — não há valores de negócio fixos em `models/`), limiares do bot
+ e da AM3 (`thresholds`), custo por tática cobrado por tentativa (`costs`), sementes e fluxos (`seeds`), modos
+-(`modes`), catálogo fechado de táticas (`tactics`), LLM opcional (`llm`) e arquivos de saída (`outputs`). Nenhum
++(`modes`), catálogo fechado de táticas (`tactics`), taxas da verificação de pagador (`verification`), LLM opcional (`llm`) e arquivos de saída (`outputs`). Nenhum
+ segredo entra no JSON — a chave do LLM vai no `.env` (modelo em `.env.example`, com `ANTHROPIC_API_KEY` e
+ `GROQ_API_KEY`; a suíte de testes nunca exige as chaves).
+ 
+diff --git a/trabalho-2/config/scenarios.json b/trabalho-2/config/scenarios.json
+index c3f5cf7..6c3bc19 100644
+--- a/trabalho-2/config/scenarios.json
++++ b/trabalho-2/config/scenarios.json
+@@ -4,7 +4,7 @@
+     "count": 5,
+     "min": 3,
+     "days_per_round": 7,
+-    "legit_customers": 100,
++    "legit_customers": 30,
+     "shared_device_pct": 12,
+     "shared_address_pct": 18,
+     "abandonment_pct": 8,
+@@ -36,9 +36,9 @@
+   "costs": {
+     "charged_per_attempt": true,
+     "tactics": {
+-      "email_disposable": 0.0,
+-      "virtual_sms_cpf": 5.0,
+-      "emulator_address": 12.0
++      "sms_cpf": 5.0,
++      "sms_cpf_emulator": 6.0,
++      "mule": 30.0
+     }
+   },
+   "seeds": {
+@@ -46,8 +46,7 @@
+     "streams": ["scenarios", "bot", "engine", "review", "costs"]
+   },
+   "modes": {
+-    "run": "deterministic",
+-    "scenario": "adaptive",
++    "run": "rules",
+     "defense": "redesign",
+     "generic_message": true,
+     "attempt_limit_on": true,
+@@ -57,28 +56,29 @@
+   "tactics": {
+     "catalog": [
+       {
+-        "id": "email_disposable",
+-        "name": "AM1 · e-mail descartável",
+-        "signal": "disposable_email",
+-        "description": "Cadastro com e-mail descartável e variações nome+N; uma conta por tentativa.",
+-        "expected_effect": "Aprovação sob B1; recusa sob B2 e no redesenho."
++        "id": "sms_cpf",
++        "name": "AM2 · SMS virtual + CPF vazado",
++        "description": "Número virtual de SMS (R$ 3) e CPF vazado (R$ 2) novos a cada conta, no mesmo aparelho; o pagamento sai do CPF do operador.",
++        "expected_effect": "Passa na B2 (telefone e CPF novos); cai no limite por aparelho e no vínculo por pagador."
+       },
+       {
+-        "id": "virtual_sms_cpf",
+-        "name": "AM2 · SMS virtual + CPF",
+-        "signal": "virtual_sms_cpf",
+-        "description": "Número virtual de SMS e CPF vazado; passa na verificação de SMS e CPF.",
+-        "expected_effect": "Aprovação sob B1 e B2; recusa no redesenho por device/endereço."
++        "id": "sms_cpf_emulator",
++        "name": "AM2 · SMS + CPF + emulador",
++        "description": "O mesmo do sms_cpf, com aparelho emulado novo por conta (R$ 1 a mais); o pagamento ainda sai do CPF do operador.",
++        "expected_effect": "Escapa do limite por aparelho; cai no vínculo por pagador."
+       },
+       {
+-        "id": "emulator_address",
+-        "name": "Extensão · emulador + endereço",
+-        "signal": "emulator_address",
+-        "description": "Emulador com novo device ID e endereço variado a cada cadastro.",
+-        "expected_effect": "Eleva o custo por conta aprovada; alvo da detecção de sondagem."
++        "id": "mule",
++        "name": "AM3 · laranja",
++        "description": "Laranja que empresta CPF e pagamento reais (cpf = payer_id); telefone e aparelho novos. Custo total por conta.",
++        "expected_effect": "Escapa do vínculo por pagador; o custo por conta aprovada passa do desconto e o bot recua."
+       }
+     ]
+   },
++  "verification": {
++    "legit_pass_rate": 0.9,
++    "bot_pass_rate": 0.2
++  },
+   "llm": {
+     "provider": "anthropic",
+     "model": "claude-sonnet-4",
+diff --git a/trabalho-2/src/models/checkout.py b/trabalho-2/src/models/checkout.py
+index a435ca1..3206431 100644
+--- a/trabalho-2/src/models/checkout.py
++++ b/trabalho-2/src/models/checkout.py
+@@ -127,9 +127,9 @@ class Checkout:
+     def register_attempt(self, attempt: Attempt) -> Account:
+         """Registra a conta no cadastro (PE1) e anexa o evento de conta criada.
+ 
+-        A conta nasce elegível, com os sinais apresentados na tentativa; os
+-        sinais acumulam em ``state.used_signals`` para a detecção de
+-        relações pelo motor (ADR-011 §5). Levanta ``ValueError`` em
++        A conta nasce elegível, com os sinais apresentados na tentativa; a
++        tentativa entra em ``state.attempts``, de onde a ``OperationalView``
++        monta o histórico de sinais para o motor (ADR-011 §5). Levanta ``ValueError`` em
+         tentativa inválida ou conta já registrada.
+         """
+ 
+@@ -141,7 +141,7 @@ class Checkout:
+             )
+         account = Account(account_id=attempt.account_id, signals=attempt.signals)
+         self.state.accounts[account.account_id] = account
+-        self.state.used_signals[account.account_id] = frozenset(attempt.signals)
++        self.state.record_attempt(attempt)
+         account_created(self.state, attempt)
+         return account
+ 
+@@ -164,6 +164,10 @@ class Checkout:
+             raise ValueError(
+                 f"account {attempt.account_id}: cadastro (PE1) ausente antes da decisão"
+             )
++        # Nova tentativa de conta já cadastrada (outro pedido): entra no
++        # histórico antes da decisão, para o motor e as projeções a verem.
++        if not self.state.has_attempt(attempt.attempt_id):
++            self.state.record_attempt(attempt)
+         decision = self.engine.decide(attempt, self.state)
+         if not isinstance(decision, Decision):
+             raise ValueError(
+@@ -174,6 +178,7 @@ class Checkout:
+                 f"decision {decision.attempt_id!r}: diverge da tentativa "
+                 f"{attempt.attempt_id!r}"
+             )
++        self.state.record_decision(decision)
+         coupon_decided(self.state, attempt, decision)
+         if decision.outcome is Outcome.VERIFICATION_REQUIRED:
+             verification_requested(self.state, attempt, decision)
+@@ -243,17 +248,16 @@ class Checkout:
+             # motivo vive na mensagem interna, não no vocabulário. Não há
+             # conclusão nem débito.
+             outcome = Outcome.COUPON_ALREADY_USED
+-            coupon_decided(
+-                self.state,
+-                attempt,
++            refusal = self.state.record_decision(
+                 Decision(
+                     attempt_id=attempt.attempt_id,
+                     outcome=outcome,
+                     public_message="Não foi possível aplicar o cupom a este pedido.",
+                     internal_reason="first_purchase_completed",
+                     policy_version=self.state.policy.version,
+-                ),
++                )
+             )
++            coupon_decided(self.state, attempt, refusal)
+             return outcome
+ 
+         discount = discount_cents(
+@@ -285,17 +289,16 @@ class Checkout:
+                 remaining_cents=remaining_cents,
+                 requested_discount_cents=discount,
+             )
+-            coupon_decided(
+-                self.state,
+-                attempt,
++            refusal = self.state.record_decision(
+                 Decision(
+                     attempt_id=attempt.attempt_id,
+                     outcome=Outcome.RATE_LIMITED,
+                     public_message=GENERIC_UNAVAILABLE_MESSAGE,
+                     internal_reason="budget_exhausted",
+                     policy_version=self.state.policy.version,
+-                ),
++                )
+             )
++            coupon_decided(self.state, attempt, refusal)
+             return Outcome.RATE_LIMITED
+ 
+         # Débito único: concluído o pedido, a conta perde a elegibilidade de
+diff --git a/trabalho-2/src/models/config.py b/trabalho-2/src/models/config.py
+index 87c37b9..10a579a 100644
+--- a/trabalho-2/src/models/config.py
++++ b/trabalho-2/src/models/config.py
+@@ -15,7 +15,7 @@ from dataclasses import dataclass
+ from pathlib import Path
+ from typing import Any, Callable
+ 
+-from models.enums import VerificationLevel
++from models.enums import Mode, TacticId, VerificationLevel
+ 
+ #: Seções obrigatórias do esquema (ADR-005 §3). ``llm`` e ``outputs`` são opcionais.
+ REQUIRED_SECTIONS: tuple[str, ...] = (
+@@ -27,13 +27,14 @@ REQUIRED_SECTIONS: tuple[str, ...] = (
+     "seeds",
+     "modes",
+     "tactics",
++    "verification",
+ )
+ OPTIONAL_SECTIONS: tuple[str, ...] = ("llm", "outputs")
+ 
+-_RUN_MODES: tuple[str, ...] = ("deterministic", "adversarial_validation")
+-_SCENARIO_MODES: tuple[str, ...] = ("adaptive", "guided")
++_RUN_MODES: tuple[str, ...] = tuple(mode.value for mode in Mode)
+ _DEFENSES: tuple[str, ...] = ("B1", "B2", "redesign")
+ _LLM_PROVIDERS: tuple[str, ...] = ("anthropic", "groq")
++_TACTIC_IDS: tuple[str, ...] = tuple(tactic.value for tactic in TacticId)
+ 
+ 
+ class ConfigError(ValueError):
+@@ -127,7 +128,6 @@ class ModesConfig:
+     """Modos de execução e controles ligados/desligados."""
+ 
+     run: str
+-    scenario: str
+     defense: str
+     generic_message: bool
+     attempt_limit_on: bool
+@@ -137,11 +137,14 @@ class ModesConfig:
+ 
+ @dataclass(frozen=True)
+ class TacticSpec:
+-    """Entrada do catálogo fechado de táticas (ADR-003 §1)."""
++    """Entrada do catálogo fechado de táticas (ADR-003 §1; I-03).
++
++    Sem campo de sinal: a tática não marca a conta. O que muda entre as
++    táticas são os sinais gerados em ``models/scenarios.py``.
++    """
+ 
+     id: str
+     name: str
+-    signal: str
+     description: str
+     expected_effect: str
+ 
+@@ -151,6 +154,18 @@ class TacticsConfig:
+     catalog: tuple[TacticSpec, ...]
+ 
+ 
++@dataclass(frozen=True)
++class VerificationConfig:
++    """Taxas de aprovação na verificação de pagador (usadas pela I-05).
++
++    ``legit_pass_rate`` é a fração de clientes legítimos que passam;
++    ``bot_pass_rate`` é a fração de contas do bot sem laranja que passam.
++    """
++
++    legit_pass_rate: float
++    bot_pass_rate: float
++
++
+ @dataclass(frozen=True)
+ class LlmConfig:
+     """Provedor e limites do LLM opcional (ADR-003; nenhum segredo aqui)."""
+@@ -184,6 +199,7 @@ class SimulationConfig:
+     seeds: SeedsConfig
+     modes: ModesConfig
+     tactics: TacticsConfig
++    verification: VerificationConfig
+     llm: LlmConfig
+     outputs: OutputsConfig
+     source_path: str
+@@ -432,6 +448,12 @@ def _parse_costs(raw: dict[str, Any], source: Path) -> CostsConfig:
+         tactic_id: _expect(tactics_raw, source, "costs.tactics", tactic_id, _non_negative, "número maior ou igual a zero")
+         for tactic_id in sorted(tactics_raw)
+     }
++    unknown = sorted(set(tactics) - set(_TACTIC_IDS))
++    if unknown:
++        raise ConfigError(
++            f"{source}: chave desconhecida 'costs.tactics.{unknown[0]}' "
++            f"(esperadas: {', '.join(_TACTIC_IDS)})"
++        )
+     return CostsConfig(
+         charged_per_attempt=_expect(
+             raw, source, owner, "charged_per_attempt", _is_bool, "booleano (custo por tentativa)"
+@@ -459,7 +481,6 @@ def _parse_modes(raw: dict[str, Any], source: Path) -> ModesConfig:
+     _reject_unknown(raw, source, owner, tuple(ModesConfig.__dataclass_fields__))
+     return ModesConfig(
+         run=_expect(raw, source, owner, "run", _enum(_RUN_MODES), _enum_desc(_RUN_MODES)),
+-        scenario=_expect(raw, source, owner, "scenario", _enum(_SCENARIO_MODES), _enum_desc(_SCENARIO_MODES)),
+         defense=_expect(raw, source, owner, "defense", _enum(_DEFENSES), _enum_desc(_DEFENSES)),
+         generic_message=_expect(raw, source, owner, "generic_message", _is_bool, "booleano"),
+         attempt_limit_on=_expect(raw, source, owner, "attempt_limit_on", _is_bool, "booleano"),
+@@ -485,7 +506,7 @@ def _parse_tactics(raw: dict[str, Any], source: Path) -> TacticsConfig:
+                 f"{source}: chave '{key}' inválida (esperado: objeto de tática; obtido: {_describe(entry)})"
+             )
+         _reject_unknown(entry, source, key, tuple(TacticSpec.__dataclass_fields__))
+-        tactic_id = _expect(entry, source, key, "id", _is_text, "texto não vazio")
++        tactic_id = _expect(entry, source, key, "id", _enum(_TACTIC_IDS), _enum_desc(_TACTIC_IDS))
+         if tactic_id in seen:
+             raise ConfigError(
+                 f"{source}: chave '{key}.id' duplicada (esperado: id único no catálogo; obtido: '{tactic_id}')"
+@@ -495,7 +516,6 @@ def _parse_tactics(raw: dict[str, Any], source: Path) -> TacticsConfig:
+             TacticSpec(
+                 id=tactic_id,
+                 name=_expect(entry, source, key, "name", _is_text, "texto não vazio"),
+-                signal=_expect(entry, source, key, "signal", _is_text, "texto não vazio"),
+                 description=_expect(entry, source, key, "description", _is_text, "texto não vazio"),
+                 expected_effect=_expect(entry, source, key, "expected_effect", _is_text, "texto não vazio"),
+             )
+@@ -503,6 +523,15 @@ def _parse_tactics(raw: dict[str, Any], source: Path) -> TacticsConfig:
+     return TacticsConfig(catalog=tuple(specs))
+ 
+ 
++def _parse_verification(raw: dict[str, Any], source: Path) -> VerificationConfig:
++    owner = "verification"
++    _reject_unknown(raw, source, owner, tuple(VerificationConfig.__dataclass_fields__))
++    return VerificationConfig(
++        legit_pass_rate=_expect(raw, source, owner, "legit_pass_rate", _fraction, "fração entre 0 e 1"),
++        bot_pass_rate=_expect(raw, source, owner, "bot_pass_rate", _fraction, "fração entre 0 e 1"),
++    )
++
++
+ def _parse_llm(raw: dict[str, Any], source: Path) -> LlmConfig:
+     owner = "llm"
+     _reject_unknown(raw, source, owner, tuple(LlmConfig.__dataclass_fields__))
+@@ -596,6 +625,7 @@ def load_config(path: str | Path) -> SimulationConfig:
+         seeds=_parse_seeds(_section(raw, "seeds", source), source),
+         modes=_parse_modes(_section(raw, "modes", source), source),
+         tactics=tactics,
++        verification=_parse_verification(_section(raw, "verification", source), source),
+         llm=_parse_llm(llm_raw, source),
+         outputs=_parse_outputs(outputs_raw, source),
+         source_path=str(source),
+diff --git a/trabalho-2/src/models/entities.py b/trabalho-2/src/models/entities.py
+index 477d28d..374453b 100644
+--- a/trabalho-2/src/models/entities.py
++++ b/trabalho-2/src/models/entities.py
+@@ -12,8 +12,9 @@ Separação de informação (ADR-006): nenhuma entidade carrega rótulo
+ ("fraudulento"/"legítimo"), o mapa pessoa↔conta ou o custo do bot. O mapa
+ pertence a ``models/scenarios.py`` e o custo do bot entra como payload do
+ evento ``bot_cost_recorded``; ambos chegam somente ao avaliador, pelas
+-projeções. A tática aparece apenas em ``Attempt``, para atribuição de custo
+-(ADR-012 §8), e nunca é projetada ao motor (ADR-011 §5).
++projeções. A tática não aparece em ``Attempt``: o vínculo tentativa → tática
++e o custo ficam no ``AttackLedger``, visto só pelo próprio bot (as próprias
++linhas) e pelo avaliador (ADR-006; ADR-012 §8; I-03).
+ """
+ 
+ from __future__ import annotations
+@@ -23,7 +24,7 @@ from dataclasses import dataclass, field, replace
+ from types import MappingProxyType
+ from typing import Mapping
+ 
+-from models.enums import EventType, Outcome, TacticId, VerificationLevel
++from models.enums import EventType, Label, MessageMode, Outcome, TacticId, VerificationLevel
+ 
+ 
+ # ---------------------------------------------------------------------------
+@@ -80,26 +81,58 @@ def _require_enum(value: object, enum_type: type, name: str) -> None:
+ # ---------------------------------------------------------------------------
+ 
+ 
++#: Tipos de sinal de uma tentativa, na ordem canônica do log (I-03).
++SIGNAL_KINDS: tuple[str, ...] = ("email", "phone", "cpf", "device_id", "address", "payer_id")
++
++
++@dataclass(frozen=True)
++class Signals:
++    """Sinais tipados de um cadastro: o que o motor consegue comparar (I-03).
++
++    ``payer_id`` é o CPF de quem paga o pedido. Pessoa sozinha paga a própria
++    conta (``payer_id == cpf``); numa família que divide o pagamento, o filho
++    tem o ``payer_id`` do responsável; o bot sem laranja paga com o CPF do
++    operador, diferente do CPF vazado da conta; o laranja usa o próprio CPF
++    nos dois campos. Nenhum valor carrega o nome da tática nem o rótulo.
++    """
++
++    email: str
++    phone: str
++    cpf: str
++    device_id: str
++    address: str
++    payer_id: str
++
++    def __post_init__(self) -> None:
++        for kind in SIGNAL_KINDS:
++            _require_text(getattr(self, kind), f"signals.{kind}")
++
++    def as_dict(self) -> dict[str, str]:
++        """Sinais na ordem canônica, prontos para log e projeções."""
++
++        return {kind: getattr(self, kind) for kind in SIGNAL_KINDS}
++
++
+ @dataclass(frozen=True)
+ class Account:
+     """Conta do PedeJá e sua elegibilidade permanente ao cupom (ADR-011 §6).
+ 
+-    ``is_eligible`` só vai de ``True`` para ``False``: depois que
+-    ``first_purchase_completed`` é ``True``, nenhuma instância válida volta a
+-    ser elegível — o ``__post_init__`` rejeita a combinação, inclusive via
+-    ``dataclasses.replace``.
++    ``signals`` são os sinais apresentados no cadastro (``None`` só em contas
++    montadas à mão nos testes). ``is_eligible`` só vai de ``True`` para
++    ``False``: depois que ``first_purchase_completed`` é ``True``, nenhuma
++    instância válida volta a ser elegível — o ``__post_init__`` rejeita a
++    combinação, inclusive via ``dataclasses.replace``.
+     """
+ 
+     account_id: str
+-    signals: frozenset[str] = frozenset()
++    signals: Signals | None = None
+     is_eligible: bool = True
+     first_purchase_completed: bool = False
+ 
+     def __post_init__(self) -> None:
+         _require_text(self.account_id, "account_id")
+-        if isinstance(self.signals, str):
+-            raise ValueError("signals: esperado coleção de sinais, não texto")
+-        object.__setattr__(self, "signals", frozenset(self.signals))
++        if self.signals is not None and not isinstance(self.signals, Signals):
++            raise ValueError(f"signals: esperado Signals, obtido {self.signals!r}")
+         if self.first_purchase_completed and self.is_eligible:
+             raise ValueError(
+                 f"account {self.account_id}: conta com primeira compra concluída "
+@@ -138,29 +171,25 @@ class Order:
+ 
+ @dataclass(frozen=True)
+ class Attempt:
+-    """Tentativa de cadastro e resgate do bot em uma rodada.
++    """Tentativa de cadastro e resgate em uma rodada, como o motor a recebe.
+ 
+-    ``tactic_id`` existe para atribuição de custo pelo avaliador (ADR-012 §8)
+-    e não é projetado ao motor; o motor vê ``signals`` e histórico (ADR-011
+-    §5). ``occurred_at`` é o instante simulado, em horas desde o início da
++    Vai inteira para o motor: só sinais e instante, sem tática nem rótulo
++    (ADR-011 §5). O vínculo com a tática fica no ``AttackLedger``.
++    ``occurred_at`` é o instante simulado, em horas desde o início da
+     execução.
+     """
+ 
+     attempt_id: str
+     account_id: str
+     round_number: int
+-    tactic_id: TacticId
+-    signals: frozenset[str]
++    signals: Signals
+     occurred_at: float
+ 
+     def __post_init__(self) -> None:
+         _require_text(self.attempt_id, "attempt_id")
+         _require_text(self.account_id, "account_id")
+         _require_positive_int(self.round_number, "round_number")
+-        _require_enum(self.tactic_id, TacticId, "tactic_id")
+-        if isinstance(self.signals, str):
+-            raise ValueError("signals: esperado coleção de sinais, não texto")
+-        object.__setattr__(self, "signals", frozenset(self.signals))
++        _require_enum(self.signals, Signals, "signals")
+         _require_non_negative(self.occurred_at, "occurred_at")
+ 
+ 
+@@ -212,35 +241,76 @@ class Redemption:
+ 
+ @dataclass(frozen=True)
+ class Policy:
+-    """Política de defesa vigente do motor, versionada (ADR-011 §9).
+-
+-    Os defaults representam a linha de base B1 antes do redesenho da AM3:
+-    mensagem detalhada e os quatro controles desligados (AGENTS.md §6).
+-    ``config/scenarios.json`` sobrescreve; transições (B1→B2, controles)
+-    criam uma nova instância com outra versão, e o evento ``policy_changed``
+-    registra o gatilho (ADR-011 §7).
++    """Política de defesa vigente do motor, versionada (ADR-011 §9; I-03).
++
++    Usada pelo motor (I-05) e decidida pelo analista (I-06). Os defaults são
++    a linha de base antes do redesenho: mensagem detalhada e os controles do
++    recorte desligados. ``verification`` fica fixa em B2 no recorte AM2 →
++    AM3; os limites numéricos continuam em ``thresholds.am3`` da
++    configuração. Cada mudança cria uma nova instância com outra versão, e o
++    evento ``policy_changed`` registra o gatilho (ADR-011 §7).
+     """
+ 
+     version: str
+-    verification: VerificationLevel
+-    generic_message: bool = False
+-    attempt_limit: int | None = None
+-    attempt_window_hours: int | None = None
+-    probing_detection: bool = False
+-    contestation_channel: bool = False
++    verification: VerificationLevel = VerificationLevel.B2
++    message_mode: MessageMode = MessageMode.DETAILED
++    device_limit: bool = False
++    payer_link: bool = False
++    payer_verification: bool = False
+ 
+     def __post_init__(self) -> None:
+         _require_text(self.version, "version")
+         _require_enum(self.verification, VerificationLevel, "verification")
+-        if (self.attempt_limit is None) != (self.attempt_window_hours is None):
+-            raise ValueError(
+-                "policy: limite de tentativas e janela em horas devem ser "
+-                "definidos juntos (controle da AM3)"
+-            )
+-        if self.attempt_limit is not None:
+-            _require_positive_int(self.attempt_limit, "policy.attempt_limit")
+-        if self.attempt_window_hours is not None:
+-            _require_positive_int(self.attempt_window_hours, "policy.attempt_window_hours")
++        _require_enum(self.message_mode, MessageMode, "message_mode")
++        for name in ("device_limit", "payer_link", "payer_verification"):
++            if not isinstance(getattr(self, name), bool):
++                raise ValueError(f"policy.{name}: esperado booleano")
++
++
++@dataclass(frozen=True)
++class AttackEntry:
++    """Linha do registro de custo do ataque: tentativa, tática e custo (I-03)."""
++
++    attempt_id: str
++    tactic: TacticId
++    cost: float
++
++    def __post_init__(self) -> None:
++        _require_text(self.attempt_id, "attempt_id")
++        _require_enum(self.tactic, TacticId, "tactic")
++        _require_non_negative(self.cost, "cost")
++
++
++@dataclass
++class AttackLedger:
++    """Registro de custo do ataque, preenchido pelo executor (I-07).
++
++    Única ligação entre tentativa e tática (ADR-012 §8). O bot vê só as
++    próprias linhas pela ``PublicView``; o avaliador vê o registro inteiro
++    pela ``EvaluationView``; o motor e o analista nunca o veem. Cliente
++    legítimo não tem linha aqui.
++    """
++
++    entries: list[AttackEntry] = field(default_factory=list)
++
++    def record(self, entry: AttackEntry) -> AttackEntry:
++        """Anexa a linha; levanta ``ValueError`` em tentativa já registrada."""
++
++        _require_enum(entry, AttackEntry, "entry")
++        if entry.attempt_id in self.attempt_ids():
++            raise ValueError(f"attack ledger: tentativa {entry.attempt_id!r} já registrada")
++        self.entries.append(entry)
++        return entry
++
++    def attempt_ids(self) -> frozenset[str]:
++        """Ids das tentativas do bot registradas até agora."""
++
++        return frozenset(entry.attempt_id for entry in self.entries)
++
++    def total_cost(self) -> float:
++        """Gasto acumulado do bot, somado em centavos para não acumular erro."""
++
++        return sum(round(entry.cost * 100) for entry in self.entries) / 100
+ 
+ 
+ @dataclass(frozen=True)
+@@ -288,24 +358,97 @@ class SimulationState:
+ 
+     Criado por ``controllers/rounds.py`` e passado explicitamente aos
+     componentes — não há singleton nem estado global. Guarda tudo o que
+-    persiste entre rodadas (ADR-011 §6): contas e elegibilidade, sinais já
+-    usados por conta, janelas de limite por escopo, política vigente,
+-    orçamento consumido da plataforma e o histórico de eventos da execução.
+-    O gasto do bot não mora aqui: é estado do próprio bot (ADR-012 §5–§6).
++    persiste entre rodadas (ADR-011 §6): rodada atual, contas e
++    elegibilidade, tentativas e decisões (com o motivo interno), janelas de
++    limite por escopo, política vigente, orçamento consumido da plataforma,
++    o histórico de eventos, o registro de custo do ataque e os rótulos e o
++    mapa pessoa↔conta acumulados das rodadas.
++
++    Ninguém lê este estado direto: bot, motor, analista e avaliador recebem
++    as projeções de ``models/observations.py``, que filtram o que cada um
++    pode ver (ADR-006). ``labels``, ``person_of_account`` e
++    ``attack_ledger`` só chegam ao avaliador (o bot vê as próprias linhas do
++    registro).
+     """
+ 
+     run_id: str
+     policy: Policy
++    round_number: int = 1
+     accounts: dict[str, Account] = field(default_factory=dict)
+-    used_signals: dict[str, frozenset[str]] = field(default_factory=dict)
++    attempts: list[Attempt] = field(default_factory=list)
++    decisions: list[Decision] = field(default_factory=list)
+     limit_windows: dict[str, tuple[float, ...]] = field(default_factory=dict)
+     budget_consumed: float = 0.0
+     events: list[Event] = field(default_factory=list)
++    attack_ledger: AttackLedger = field(default_factory=AttackLedger)
++    labels: dict[str, Label] = field(default_factory=dict)
++    person_of_account: dict[str, str] = field(default_factory=dict)
+ 
+     def __post_init__(self) -> None:
+         _require_text(self.run_id, "run_id")
+         _require_enum(self.policy, Policy, "policy")
++        _require_positive_int(self.round_number, "round_number")
+         _require_non_negative(self.budget_consumed, "budget_consumed")
++        _require_enum(self.attack_ledger, AttackLedger, "attack_ledger")
++
++    def has_attempt(self, attempt_id: str) -> bool:
++        """A tentativa já está no histórico?"""
++
++        return any(seen.attempt_id == attempt_id for seen in self.attempts)
++
++    def record_attempt(self, attempt: Attempt) -> Attempt:
++        """Anexa a tentativa ao histórico; levanta ``ValueError`` se repetida."""
++
++        _require_enum(attempt, Attempt, "attempt")
++        if self.has_attempt(attempt.attempt_id):
++            raise ValueError(f"attempt {attempt.attempt_id!r}: tentativa já registrada")
++        self.attempts.append(attempt)
++        return attempt
++
++    def record_decision(self, decision: Decision) -> Decision:
++        """Anexa a decisão ao histórico (com o motivo interno).
++
++        A mesma tentativa pode ter mais de uma decisão (por exemplo, a recusa
++        na conclusão do pedido); a última vale como resposta corrente.
++        Levanta ``ValueError`` se a tentativa não foi registrada.
++        """
++
++        _require_enum(decision, Decision, "decision")
++        if not self.has_attempt(decision.attempt_id):
++            raise ValueError(
++                f"decision {decision.attempt_id!r}: tentativa não registrada no estado"
++            )
++        self.decisions.append(decision)
++        return decision
++
++    def record_labels(
++        self,
++        labels: Mapping[str, Label],
++        person_of_account: Mapping[str, str],
++    ) -> None:
++        """Acumula os rótulos e o mapa pessoa↔conta de uma rodada.
++
++        Vem do ``GroundTruth`` do cenário e só é lido pela ``EvaluationView``.
++        Levanta ``ValueError`` se uma conta já tiver outro rótulo ou outra
++        pessoa.
++        """
++
++        for account_id, label in labels.items():
++            _require_text(account_id, "labels chave (account_id)")
++            _require_enum(label, Label, f"labels[{account_id!r}]")
++            known = self.labels.get(account_id)
++            if known is not None and known is not label:
++                raise ValueError(f"labels[{account_id!r}]: rótulo diverge do já registrado")
++        for account_id, person_id in person_of_account.items():
++            _require_text(account_id, "person_of_account chave (account_id)")
++            _require_text(person_id, "person_of_account valor (person_id)")
++            known_person = self.person_of_account.get(account_id)
++            if known_person is not None and known_person != person_id:
++                raise ValueError(
++                    f"person_of_account[{account_id!r}]: pessoa diverge da já registrada"
++                )
++        self.labels.update(labels)
++        self.person_of_account.update(person_of_account)
+ 
+     def record_event(self, event: Event) -> Event:
+         """Anexa o evento ao histórico com sequência estritamente crescente.
+diff --git a/trabalho-2/src/models/enums.py b/trabalho-2/src/models/enums.py
+index d361aaa..746f491 100644
+--- a/trabalho-2/src/models/enums.py
++++ b/trabalho-2/src/models/enums.py
+@@ -12,15 +12,25 @@ from enum import StrEnum
+ 
+ 
+ class Mode(StrEnum):
+-    """Modo de execução do bot: regras determinísticas ou LLM opcional (ADR-003).
++    """Modo de execução do bot: regras determinísticas ou LLM (ADR-003).
+ 
+-    Espelha ``modes.run`` em ``config/scenarios.json`` (ADR-005 §3). O modo
+-    ``adversarial_validation`` é o único que faz chamadas externas e nunca é
+-    exigido pela suíte padrão.
++    Espelha ``modes.run`` em ``config/scenarios.json`` (ADR-005 §3). Só o
++    modo ``llm`` faz chamadas externas; a suíte padrão roda em ``rules``.
+     """
+ 
+-    DETERMINISTIC = "deterministic"
+-    ADVERSARIAL_VALIDATION = "adversarial_validation"
++    LLM = "llm"
++    RULES = "rules"
++
++
++class MessageMode(StrEnum):
++    """Como o motor redige a resposta pública de uma recusa (controle da AM3).
++
++    ``detailed`` diz o motivo; ``generic`` usa uma mensagem neutra. O
++    vocabulário de ``Outcome`` não muda entre os dois (ADR-011 §4).
++    """
++
++    DETAILED = "detailed"
++    GENERIC = "generic"
+ 
+ 
+ class VerificationLevel(StrEnum):
+@@ -82,12 +92,29 @@ class ContestationStatus(StrEnum):
+ 
+ 
+ class TacticId(StrEnum):
+-    """Catálogo fechado de táticas do bot (ADR-003 §1; ADR-012 §3).
++    """Catálogo fechado de táticas do bot no recorte AM2 → AM3 (I-03).
++
++    Espelha os ids de ``tactics.catalog`` e ``costs.tactics`` em
++    ``config/scenarios.json``; incluir uma tática nova exige estender este
++    enum. A tática nunca aparece nos sinais da conta nem no ``Attempt``: o
++    vínculo tentativa → tática fica no ``AttackLedger`` (ADR-006).
++
++    - ``sms_cpf``: SMS virtual e CPF vazado novos, aparelho reaproveitado;
++    - ``sms_cpf_emulator``: o mesmo, com aparelho emulado novo por conta;
++    - ``mule``: laranja que empresta CPF e pagamento reais.
++    """
++
++    SMS_CPF = "sms_cpf"
++    SMS_CPF_EMULATOR = "sms_cpf_emulator"
++    MULE = "mule"
++
++
++class Label(StrEnum):
++    """Rótulo de verdade de campo, exclusivo do avaliador (ADR-006 §1).
+ 
+-    Espelha os ids de ``tactics.catalog`` em ``config/scenarios.json``;
+-    incluir uma tática nova no catálogo exige estender este enum.
++    Vive no ``SimulationState`` só para a ``EvaluationView``; nunca é
++    projetado ao bot, ao motor ou ao analista.
+     """
+ 
+-    EMAIL_DISPOSABLE = "email_disposable"
+-    VIRTUAL_SMS_CPF = "virtual_sms_cpf"
+-    EMULATOR_ADDRESS = "emulator_address"
++    FRAUDULENT = "fraudulent"
++    LEGITIMATE = "legitimate"
+diff --git a/trabalho-2/src/models/events.py b/trabalho-2/src/models/events.py
+index 5eaee68..a75c2ef 100644
+--- a/trabalho-2/src/models/events.py
++++ b/trabalho-2/src/models/events.py
+@@ -90,7 +90,8 @@ def _check_state_and_attempt(state: SimulationState, attempt: Attempt) -> None:
+ def account_created(state: SimulationState, attempt: Attempt) -> Event:
+     """Cadastro concluído (PE1): conta registrada com os sinais apresentados.
+ 
+-    Os sinais saem ordenados para o log ser determinístico (ADR-007 §6).
++    Os sinais saem na ordem canônica de ``SIGNAL_KINDS`` para o log ser
++    determinístico (ADR-007 §6).
+     """
+ 
+     _check_state_and_attempt(state, attempt)
+@@ -100,7 +101,7 @@ def account_created(state: SimulationState, attempt: Attempt) -> Event:
+         round_number=attempt.round_number,
+         occurred_at=attempt.occurred_at,
+         account_id=attempt.account_id,
+-        payload={"attempt_id": attempt.attempt_id, "signals": sorted(attempt.signals)},
++        payload={"attempt_id": attempt.attempt_id, "signals": attempt.signals.as_dict()},
+     )
+ 
+ 
+diff --git a/trabalho-2/src/models/observations.py b/trabalho-2/src/models/observations.py
+index e69de29..93f6960 100644
+--- a/trabalho-2/src/models/observations.py
++++ b/trabalho-2/src/models/observations.py
+@@ -0,0 +1,247 @@
++"""Projeções do estado: o que cada ator pode ver (ADR-006; I-03).
++
++Ninguém lê o ``SimulationState`` direto. Cada ator recebe uma projeção
++``frozen``, montada por função pura a partir do estado:
++
++- ``PublicView`` (bot): só o que é do próprio bot — as próprias tentativas com
++  a resposta pública, as próprias linhas do registro de custo, o gasto, as
++  aprovações e o orçamento de ataque que sobra. Sem política, sem sinais de
++  outras contas e sem ``internal_reason``: o bot só sabe o que a resposta
++  pública diz.
++- ``OperationalView`` (motor e analista): política vigente, tentativas com os
++  sinais, histórico de sinais por tipo, janelas de limite, decisões (com o
++  motivo interno) e agregados. Sem rótulos, sem tática e sem custo do bot.
++- ``EvaluationView`` (avaliador): tudo da ``OperationalView`` mais os
++  rótulos, o mapa pessoa↔conta e o registro de custo completo.
++
++As funções não alteram o estado, e as coleções devolvidas são imutáveis
++(tuplas e ``MappingProxyType``), na ordem do histórico — a mesma execução dá
++sempre a mesma projeção (ADR-007 §6).
++"""
++
++from __future__ import annotations
++
++import math
++from dataclasses import dataclass
++from types import MappingProxyType
++from typing import Mapping
++
++from models.entities import (
++    SIGNAL_KINDS,
++    AttackEntry,
++    Attempt,
++    Decision,
++    Policy,
++    SimulationState,
++)
++from models.enums import EventType, Label, Outcome
++
++
++# ---------------------------------------------------------------------------
++# Linhas das projeções
++# ---------------------------------------------------------------------------
++
++
++@dataclass(frozen=True)
++class OwnAttempt:
++    """Tentativa do bot como ele a enxerga: rodada, conta e resposta pública.
++
++    ``round_number`` permite ao bot calcular o ROI só da última rodada.
++    ``outcome`` e ``public_message`` ficam ``None`` enquanto a tentativa não
++    tem decisão.
++    """
++
++    attempt_id: str
++    account_id: str
++    round_number: int
++    outcome: Outcome | None
++    public_message: str | None
++
++
++@dataclass(frozen=True)
++class Aggregates:
++    """Números da execução para o motor e o analista (sem rótulos).
++
++    ``conversion`` é a fração das contas cadastradas que concluiu a primeira
++    compra (0 quando ainda não há conta).
++    """
++
++    attempts: int
++    redemptions: int
++    verifications_requested: int
++    verifications_completed: int
++    budget_consumed: float
++    conversion: float
++
++
++# ---------------------------------------------------------------------------
++# Projeções
++# ---------------------------------------------------------------------------
++
++
++@dataclass(frozen=True)
++class PublicView:
++    """O que o bot vê: só o que é dele (ADR-006 §1)."""
++
++    round_number: int
++    own_attempts: tuple[OwnAttempt, ...]
++    own_ledger: tuple[AttackEntry, ...]
++    own_spend: float
++    own_approvals: int
++    attack_budget_left: float
++
++
++@dataclass(frozen=True)
++class OperationalView:
++    """O que o motor e o analista veem: sinais e decisões, sem rótulos.
++
++    ``seen_signals`` é o histórico para repetição e vínculo:
++    ``{tipo → {valor → (account_id, ...)}}``. ``limit_windows`` é só leitura
++    (quem grava é o checkout).
++    """
++
++    round_number: int
++    policy: Policy
++    attempts: tuple[Attempt, ...]
++    seen_signals: Mapping[str, Mapping[str, tuple[str, ...]]]
++    limit_windows: Mapping[str, tuple[float, ...]]
++    decisions: tuple[Decision, ...]
++    aggregates: Aggregates
++
++
++@dataclass(frozen=True)
++class EvaluationView:
++    """O que o avaliador vê: a ``OperationalView`` mais a verdade de campo."""
++
++    operational: OperationalView
++    labels: Mapping[str, Label]
++    person_of_account: Mapping[str, str]
++    attack_ledger: tuple[AttackEntry, ...]
++
++
++# ---------------------------------------------------------------------------
++# Funções de projeção (puras)
++# ---------------------------------------------------------------------------
++
++
++def _require_state(state: SimulationState) -> None:
++    if not isinstance(state, SimulationState):
++        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
++
++
++def _last_decision_by_attempt(state: SimulationState) -> dict[str, Decision]:
++    """Decisão corrente de cada tentativa: a última registrada."""
++
++    latest: dict[str, Decision] = {}
++    for decision in state.decisions:
++        latest[decision.attempt_id] = decision
++    return latest
++
++
++def build_public_view(state: SimulationState, *, attack_budget: float) -> PublicView:
++    """Projeção do bot. ``attack_budget`` é o orçamento total de ataque
++    (``budget.attack`` da configuração).
++
++    Uma tentativa é do bot quando tem linha no registro de custo; aprovação
++    é tentativa com decisão corrente ``accepted``. Cada tentativa traz a
++    rodada, e a linha do registro tem o mesmo ``attempt_id``: o bot cruza os
++    dois para saber gasto e aprovações de uma rodada só.
++    """
++
++    _require_state(state)
++    if (
++        not isinstance(attack_budget, (int, float))
++        or isinstance(attack_budget, bool)
++        or not math.isfinite(attack_budget)
++        or attack_budget < 0
++    ):
++        raise ValueError("attack_budget: esperado número finito maior ou igual a zero")
++
++    own_ids = state.attack_ledger.attempt_ids()
++    latest = _last_decision_by_attempt(state)
++    own_attempts: list[OwnAttempt] = []
++    for attempt in state.attempts:
++        if attempt.attempt_id not in own_ids:
++            continue
++        decision = latest.get(attempt.attempt_id)
++        own_attempts.append(
++            OwnAttempt(
++                attempt_id=attempt.attempt_id,
++                account_id=attempt.account_id,
++                round_number=attempt.round_number,
++                outcome=decision.outcome if decision else None,
++                public_message=decision.public_message if decision else None,
++            )
++        )
++    own_spend = state.attack_ledger.total_cost()
++    return PublicView(
++        round_number=state.round_number,
++        own_attempts=tuple(own_attempts),
++        own_ledger=tuple(state.attack_ledger.entries),
++        own_spend=own_spend,
++        own_approvals=sum(1 for own in own_attempts if own.outcome is Outcome.ACCEPTED),
++        attack_budget_left=round(attack_budget * 100 - own_spend * 100) / 100,
++    )
++
++
++def _seen_signals(attempts: tuple[Attempt, ...]) -> Mapping[str, Mapping[str, tuple[str, ...]]]:
++    """``{tipo → {valor → (account_id, ...)}}`` na ordem do histórico."""
++
++    seen: dict[str, dict[str, list[str]]] = {kind: {} for kind in SIGNAL_KINDS}
++    for attempt in attempts:
++        for kind, value in attempt.signals.as_dict().items():
++            accounts = seen[kind].setdefault(value, [])
++            if attempt.account_id not in accounts:
++                accounts.append(attempt.account_id)
++    return MappingProxyType(
++        {
++            kind: MappingProxyType({value: tuple(ids) for value, ids in values.items()})
++            for kind, values in seen.items()
++        }
++    )
++
++
++def _aggregates(state: SimulationState) -> Aggregates:
++    event_counts: dict[EventType, int] = {}
++    for event in state.events:
++        event_counts[event.event_type] = event_counts.get(event.event_type, 0) + 1
++    accounts = len(state.accounts)
++    completed = sum(1 for account in state.accounts.values() if account.first_purchase_completed)
++    return Aggregates(
++        attempts=len(state.attempts),
++        redemptions=event_counts.get(EventType.REDEMPTION_COMPLETED, 0),
++        verifications_requested=event_counts.get(EventType.VERIFICATION_REQUESTED, 0),
++        verifications_completed=event_counts.get(EventType.VERIFICATION_COMPLETED, 0),
++        budget_consumed=state.budget_consumed,
++        conversion=completed / accounts if accounts else 0.0,
++    )
++
++
++def build_operational_view(state: SimulationState) -> OperationalView:
++    """Projeção do motor e do analista: nada de rótulo, tática ou custo do bot."""
++
++    _require_state(state)
++    attempts = tuple(state.attempts)
++    return OperationalView(
++        round_number=state.round_number,
++        policy=state.policy,
++        attempts=attempts,
++        seen_signals=_seen_signals(attempts),
++        limit_windows=MappingProxyType(
++            {scope: tuple(window) for scope, window in sorted(state.limit_windows.items())}
++        ),
++        decisions=tuple(state.decisions),
++        aggregates=_aggregates(state),
++    )
++
++
++def build_evaluation_view(state: SimulationState) -> EvaluationView:
++    """Projeção do avaliador: a operacional mais rótulos, mapa e registro."""
++
++    _require_state(state)
++    return EvaluationView(
++        operational=build_operational_view(state),
++        labels=MappingProxyType(dict(sorted(state.labels.items()))),
++        person_of_account=MappingProxyType(dict(sorted(state.person_of_account.items()))),
++        attack_ledger=tuple(state.attack_ledger.entries),
++    )
+diff --git a/trabalho-2/src/models/scenarios.py b/trabalho-2/src/models/scenarios.py
+index a3f29fa..f83685a 100644
+--- a/trabalho-2/src/models/scenarios.py
++++ b/trabalho-2/src/models/scenarios.py
+@@ -11,7 +11,9 @@ endereço recusa, de vez em quando, um cliente legítimo real.
+ Perfis da coorte legítima (P3):
+ 
+ - ``single``: pessoa única, com aparelho e endereço próprios;
+-- ``family``: família que divide o endereço e, às vezes, um aparelho;
++- ``family``: família que divide o endereço e, às vezes, o pagamento (um
++  responsável paga a conta dos demais) ou um aparelho — nunca os dois, para
++  separar o falso positivo do pagador do falso positivo da B2;
+ - ``shared_house``: república que divide o endereço e, às vezes, um aparelho;
+ - parte das pessoas únicas divide um aparelho de trabalho com colegas.
+ 
+@@ -29,6 +31,13 @@ a rodada 3 não depende de gerar antes as rodadas 1 e 2. Os identificadores
+ sintéticos saem de pools embaralhados pela própria seed, e nenhuma ordenação
+ depende de ``set`` ou ``dict`` não ordenado (ADR-007 §6).
+ 
++Contas do bot por tática (recorte AM2 → AM3, I-03): ``sms_cpf`` usa telefone
++e CPF vazado novos no mesmo aparelho e paga com o CPF do operador;
++``sms_cpf_emulator`` faz o mesmo com aparelho emulado novo por conta; ``mule``
++usa CPF e pagamento do laranja (``cpf == payer_id``), com telefone e aparelho
++novos. O operador (CPF de pagamento e aparelho) é o mesmo em toda a execução.
++Nenhum sinal carrega o nome da tática.
++
+ Separação de informação (ADR-006 §4): este é o único módulo de domínio que
+ conhece os rótulos (``fraudulent``/``legitimate``) e o mapa pessoa↔conta.
+ Ambos vivem em ``GroundTruth``, estrutura separada da população e consumida
+@@ -48,8 +57,8 @@ from types import MappingProxyType
+ from typing import Mapping
+ 
+ from models.config import SimulationConfig
+-from models.entities import Account
+-from models.enums import VerificationLevel
++from models.entities import Account, Signals
++from models.enums import Label, TacticId, VerificationLevel
+ from models.rules.coupon import reais_to_cents
+ 
+ #: Nome do stream de aleatoriedade dos cenários (ADR-007 §1).
+@@ -59,6 +68,10 @@ STREAM = "scenarios"
+ #: um jogador só (Trabalho 1 §3); o mapa pessoa↔conta revela isso ao avaliador.
+ FRAUD_PERSON_ID = "person_fraud"
+ 
++#: Entre as famílias, fração em que um responsável paga a conta dos demais
++#: (P3: "divide pagador"). Família que divide pagador não divide aparelho.
++FAMILY_PAYER_SHARE = 0.50
++
+ #: Fração da coorte legítima que pretende comprar acima do mínimo do cupom;
+ #: as demais pedem abaixo do mínimo e não têm resgate a perder.
+ ABOVE_MIN_ORDER_SHARE = 0.65
+@@ -92,17 +105,6 @@ class CohortProfile(StrEnum):
+     SHARED_HOUSE = "shared_house"
+ 
+ 
+-class Label(StrEnum):
+-    """Rótulo de verdade de campo, exclusivo do avaliador (ADR-006 §1).
+-
+-    Nunca projetado ao bot, ao motor ou à revisão: as métricas de falsos
+-    positivos e falsos negativos só existem dentro de ``evaluation/``.
+-    """
+-
+-    FRAUDULENT = "fraudulent"
+-    LEGITIMATE = "legitimate"
+-
+-
+ #: Faixas de tamanho: família de 2 a 4 pessoas; república de 3 a 6.
+ _HOUSEHOLD_SIZES: dict[CohortProfile, tuple[int, int]] = {
+     CohortProfile.FAMILY: (2, 4),
+@@ -417,6 +419,7 @@ class _Household:
+     profile: CohortProfile
+     member_count: int
+     shares_device: bool = False
++    shares_payer: bool = False
+ 
+ 
+ @dataclass
+@@ -425,6 +428,7 @@ class _Member:
+ 
+     profile: CohortProfile
+     household_index: int
++    household_position: int
+     device_group: int | None
+     order_value: float
+     conversion_draw: float
+@@ -435,23 +439,79 @@ class _LegitCohort:
+     """Coorte legítima provisória, sem identificadores definitivos."""
+ 
+     members: list[_Member]
+-    household_count: int
++    households: list[_Household]
+     device_group_count: int
+ 
+ 
+-@dataclass
+-class _BotSeed:
+-    """Identidade provisória de uma conta do bot (antes da atribuição de ids)."""
++class _Identities:
++    """Fábrica de identificadores sintéticos únicos, sorteados pela seed.
+ 
+-    signals: frozenset[str]
+-    order_value: float
++    Os valores têm o mesmo formato para bot e cliente legítimo e saem de um
++    sorteio, não de um contador: a ordem e a forma dos ids não revelam quem
++    é bot, qual tática usou nem quem divide aparelho com quem (ADR-006).
++    """
++
++    def __init__(self, rng: random.Random, reserved: frozenset[str] = frozenset()) -> None:
++        self._rng = rng
++        self._seen: set[str] = set(reserved)
++
++    def _unique(self, make) -> str:
++        while True:
++            value = make()
++            if value not in self._seen:
++                self._seen.add(value)
++                return value
++
++    def cpf(self) -> str:
++        def make() -> str:
++            digits = f"{self._rng.randrange(10**11):011d}"
++            return f"{digits[:3]}.{digits[3:6]}.{digits[6:9]}-{digits[9:]}"
++
++        return self._unique(make)
++
++    def phone(self) -> str:
++        return self._unique(lambda: f"+55 55 9{self._rng.randrange(10**8):08d}")
++
++    def email(self) -> str:
++        return self._unique(lambda: f"{self._rng.randrange(16**10):010x}@mail.test")
++
++    def device(self) -> str:
++        return self._unique(lambda: f"dev-{self._rng.randrange(16**12):012x}")
++
++    def address(self) -> str:
++        return self._unique(lambda: f"addr-{self._rng.randrange(16**10):010x}")
++
++
++@dataclass(frozen=True)
++class BotOperator:
++    """Identidade fixa do operador do bot na execução (I-03).
++
++    ``payer_id`` é o CPF com que o operador paga os pedidos das contas sem
++    laranja; ``device_id`` é o aparelho reaproveitado pela tática
++    ``sms_cpf``. Derivados só da seed mestra: os mesmos em todas as rodadas,
++    o que permite ao motor ligar contas de rodadas diferentes.
++    """
++
++    payer_id: str
++    device_id: str
++
++
++def bot_operator(master_seed: int) -> BotOperator:
++    """Operador do bot da execução, determinístico pela seed mestra."""
++
++    identities = _Identities(random.Random(f"{master_seed}:{STREAM}:operator"))
++    return BotOperator(payer_id=identities.cpf(), device_id=identities.device())
+ 
+ 
+ def _draw_shared_households(rng: random.Random, *, shared_target: int) -> list[_Household]:
+     """Domicílios multi-pessoa até cobrir a meta de endereço compartilhado.
+ 
+     Sobra menor que 2 pessoas não divide endereço e volta para o grupo das
+-    pessoas únicas — 1 pessoa não forma domicílio compartilhado.
++    pessoas únicas — 1 pessoa não forma domicílio compartilhado. Parte das
++    famílias divide o pagamento; se nenhuma dividir, a primeira família
++    passa a dividir, para que o caso do pagador compartilhado (P3) exista
++    sempre que houver família. Se nenhum domicílio for família, o primeiro
++    vira família (até o tamanho máximo de família).
+     """
+ 
+     households: list[_Household] = []
+@@ -463,6 +523,17 @@ def _draw_shared_households(rng: random.Random, *, shared_target: int) -> list[_
+         size = min(rng.randint(low, high), shared_target - assigned)
+         households.append(_Household(profile=profile, member_count=size))
+         assigned += size
++
++    if households and not any(h.profile is CohortProfile.FAMILY for h in households):
++        first = households[0]
++        first.profile = CohortProfile.FAMILY
++        first.member_count = min(first.member_count, _HOUSEHOLD_SIZES[CohortProfile.FAMILY][1])
++
++    families = [h for h in households if h.profile is CohortProfile.FAMILY]
++    for household in families:
++        household.shares_payer = rng.random() < FAMILY_PAYER_SHARE
++    if families and not any(h.shares_payer for h in families):
++        families[0].shares_payer = True
+     return households
+ 
+ 
+@@ -492,10 +563,11 @@ def _draw_legit_cohort(
+     em domicílio multi-pessoa (família ou república) e compartilha endereço;
+     ``shared_device_pct`` compartilha aparelho — parte dentro do domicílio
+     (o tablet da família) e parte entre pessoas únicas (colegas de trabalho).
++    Domicílio que divide pagador nunca divide aparelho.
+     """
+ 
+     if count <= 0:
+-        return _LegitCohort(members=[], household_count=0, device_group_count=0)
++        return _LegitCohort(members=[], households=[], device_group_count=0)
+ 
+     shared_address_target = round(count * shared_address_pct / 100)
+     shared_device_target = round(count * shared_device_pct / 100)
+@@ -509,12 +581,14 @@ def _draw_legit_cohort(
+     shared_members = sum(household.member_count for household in shared)
+     single_count = count - shared_members
+ 
+-    # Aparelho compartilhado dentro de parte dos domicílios multi-pessoa.
++    # Aparelho compartilhado só em domicílio que não divide pagador.
++    device_candidates = [h for h in shared if not h.shares_payer]
++    candidate_members = sum(h.member_count for h in device_candidates)
+     device_probability = (
+-        min(1.0, household_device_budget / shared_members) if shared_members else 0.0
++        min(1.0, household_device_budget / candidate_members) if candidate_members else 0.0
+     )
+     covered = 0
+-    for household in shared:
++    for household in device_candidates:
+         if covered < household_device_budget and rng.random() < device_probability:
+             household.shares_device = True
+             covered += household.member_count
+@@ -525,7 +599,7 @@ def _draw_legit_cohort(
+     ]
+ 
+     # Grupos de aparelho entre pessoas únicas: dividem o aparelho, não o
+-    # endereço (colegas de trabalho — P3 falha nesse sentido também).
++    # endereço nem o pagador (colegas de trabalho — P3 falha nesse sentido).
+     workgroup_sizes: list[int] = []
+     remaining = single_count
+     while covered < shared_device_target and remaining >= min(_WORKGROUP_SIZES):
+@@ -539,11 +613,12 @@ def _draw_legit_cohort(
+     # na mesma ordem — a sequência de consumo do rng é determinística.
+     members: list[_Member] = []
+     for index, household in enumerate(households):
+-        for _ in range(household.member_count):
++        for position in range(household.member_count):
+             members.append(
+                 _Member(
+                     profile=household.profile,
+                     household_index=index,
++                    household_position=position,
+                     device_group=None,
+                     order_value=_draw_order_value(rng, min_order_cents=min_order_cents),
+                     conversion_draw=rng.random(),
+@@ -571,54 +646,94 @@ def _draw_legit_cohort(
+         if member.profile is not CohortProfile.SINGLE:
+             member.device_group = group_of_household.get(member.household_index)
+ 
+-    return _LegitCohort(
+-        members=members,
+-        household_count=len(households),
+-        device_group_count=group_count,
+-    )
++    return _LegitCohort(members=members, households=households, device_group_count=group_count)
+ 
+ 
+-def _draw_bot_seeds(
+-    rng: random.Random,
+-    *,
+-    count: int,
+-    tactic_signal: str,
+-    min_order_cents: int,
+-) -> list[_BotSeed]:
+-    """Identidades provisórias do bot na rodada.
+-
+-    Cada conta nasce com o sinal da tática escolhida e pedidos acima do
+-    mínimo configurado (até 3× o mínimo). Aparelho e endereço vêm de pool
+-    compartilhado com a coorte e são únicos por conta — identidade nova a
+-    cada cadastro, o comportamento do emulador (config.tactics.catalog).
+-    Reuso deliberado de identidade é decisão de tática e cabe ao executor,
+-    não à geração da população.
++def _legit_signals(cohort: _LegitCohort, identities: _Identities) -> list[Signals]:
++    """Sinais tipados da coorte, na ordem dos membros.
++
++    Cada pessoa tem e-mail, telefone e CPF próprios. Endereço é do
++    domicílio; aparelho é do grupo (quando divide) ou próprio. O pagador é a
++    própria pessoa, exceto em família que divide pagamento: aí o primeiro
++    membro (o responsável) paga a conta dos demais.
+     """
+ 
+-    return [
+-        _BotSeed(
+-            signals=frozenset({tactic_signal}),
+-            order_value=rng.randint(min_order_cents + 1, min_order_cents * 3) / 100,
+-        )
+-        for _ in range(count)
++    address_of_household = [identities.address() for _ in cohort.households]
++    device_of_group = [identities.device() for _ in range(cohort.device_group_count)]
++    people = [
++        (identities.email(), identities.phone(), identities.cpf()) for _ in cohort.members
+     ]
++    responsible_cpf: dict[int, str] = {}
++    for member, (_, _, cpf) in zip(cohort.members, people):
++        if member.household_position == 0:
++            responsible_cpf[member.household_index] = cpf
++
++    signals: list[Signals] = []
++    for member, (email, phone, cpf) in zip(cohort.members, people):
++        household = cohort.households[member.household_index]
++        device_id = (
++            device_of_group[member.device_group]
++            if member.device_group is not None
++            else identities.device()
++        )
++        payer_id = responsible_cpf[member.household_index] if household.shares_payer else cpf
++        signals.append(
++            Signals(
++                email=email,
++                phone=phone,
++                cpf=cpf,
++                device_id=device_id,
++                address=address_of_household[member.household_index],
++                payer_id=payer_id,
++            )
++        )
++    return signals
++
++
++def _bot_signals(
++    tactic: TacticId,
++    *,
++    identities: _Identities,
++    operator: BotOperator,
++) -> Signals:
++    """Sinais de uma conta do bot conforme a tática (contrato da I-03)."""
++
++    if tactic is TacticId.SMS_CPF:
++        device_id, cpf, payer_id = operator.device_id, identities.cpf(), operator.payer_id
++    elif tactic is TacticId.SMS_CPF_EMULATOR:
++        device_id, cpf, payer_id = identities.device(), identities.cpf(), operator.payer_id
++    elif tactic is TacticId.MULE:
++        mule_cpf = identities.cpf()
++        device_id, cpf, payer_id = identities.device(), mule_cpf, mule_cpf
++    else:  # pragma: no cover - TacticId é fechado
++        raise ValueError(f"tactic: tática fora do catálogo: {tactic!r}")
++    return Signals(
++        email=identities.email(),
++        phone=identities.phone(),
++        cpf=cpf,
++        device_id=device_id,
++        address=identities.address(),
++        payer_id=payer_id,
++    )
+ 
+ 
+ def generate_round_scenario(
+     config: SimulationConfig,
+-    round_number: int,
+     *,
+-    bot_count: int,
+-    tactic_signal: str,
++    tactic: TacticId,
++    volume: int,
++    round_number: int,
++    rng: random.Random | None = None,
+ ) -> RoundScenario:
+     """Gera a população da rodada e a verdade de campo correspondente.
+ 
+-    Determinística: mesma ``master_seed`` e mesmos parâmetros devolvem
+-    exatamente as mesmas contas, sinais, pedidos e rótulos (ADR-007). A
+-    coorte legítima é nova a cada rodada (clientes novos); o fraudador é a
+-    mesma pessoa em todas. ``tactic_signal`` é o sinal da tática escolhida
+-    pelo bot na rodada (``config.tactics.catalog``) e ``bot_count`` é o
+-    volume escolhido — decisões do bot, não da geração.
++    ``tactic`` e ``volume`` são decisões do bot na rodada; a geração só
++    materializa as contas com os sinais que a tática produz (sem marcá-la).
++    ``rng`` é o fluxo da rodada; por padrão, ``scenarios_rng(seed mestra,
++    round_number)``. Determinística: mesma seed e mesmos parâmetros devolvem
++    exatamente as mesmas contas, sinais, pagadores, pedidos e rótulos
++    (ADR-007). A coorte legítima é nova a cada rodada (clientes novos); o
++    fraudador é a mesma pessoa em todas, com o mesmo operador.
+ 
+     Levanta ``ValueError`` em parâmetros inválidos ou configuração de outro
+     tipo.
+@@ -626,42 +741,41 @@ def generate_round_scenario(
+ 
+     if not isinstance(config, SimulationConfig):
+         raise ValueError(f"config: esperado SimulationConfig, obtido {type(config).__name__}")
++    if not isinstance(tactic, TacticId):
++        raise ValueError(f"tactic: esperado TacticId, obtido {tactic!r}")
++    _require_non_negative_int(volume, "volume")
+     _require_positive_int(round_number, "round_number")
+-    _require_non_negative_int(bot_count, "bot_count")
+-    _require_text(tactic_signal, "tactic_signal")
++    if rng is None:
++        rng = scenarios_rng(config.seeds.master, round_number)
++    elif not isinstance(rng, random.Random):
++        raise ValueError("rng: esperado random.Random")
+ 
+-    rng = scenarios_rng(config.seeds.master, round_number)
+     rounds = config.rounds
+     min_order_cents = reais_to_cents(config.coupon.min_order)
++    operator = bot_operator(config.seeds.master)
+ 
+     legit = _draw_legit_cohort(
+         rng,
+-        count=rounds.legit_customers,
++        count=int(rounds.legit_customers),
+         shared_device_pct=rounds.shared_device_pct,
+         shared_address_pct=rounds.shared_address_pct,
+         min_order_cents=min_order_cents,
+     )
+-    bot_seeds = _draw_bot_seeds(
+-        rng,
+-        count=bot_count,
+-        tactic_signal=tactic_signal,
+-        min_order_cents=min_order_cents,
++    # Sinais da coorte antes de qualquer sorteio que dependa do bot: a mesma
++    # seed dá os mesmos clientes legítimos, seja qual for a tática ou o volume.
++    identities = _Identities(
++        rng, reserved=frozenset({operator.payer_id, operator.device_id})
+     )
++    legit_signals = _legit_signals(legit, identities)
++    bot_orders = [
++        rng.randint(min_order_cents + 1, min_order_cents * 3) / 100 for _ in range(volume)
++    ]
+ 
+-    # Identificadores saem de pools embaralhados pela seed: a ordem dos ids
++    # Identificadores de conta saem de um pool embaralhado pela seed: a ordem
+     # não revela quem é bot nem quem divide aparelho ou endereço com quem.
+-    total_accounts = len(legit.members) + len(bot_seeds)
++    total_accounts = len(legit.members) + volume
+     account_ids = [f"acc_r{round_number:02d}_{index:04d}" for index in range(total_accounts)]
+     rng.shuffle(account_ids)
+-    device_ids = [
+-        f"d{index:04d}"
+-        for index in range(1, legit.device_group_count + len(legit.members) + len(bot_seeds) + 1)
+-    ]
+-    rng.shuffle(device_ids)
+-    address_ids = [
+-        f"e{index:04d}" for index in range(1, legit.household_count + len(bot_seeds) + 1)
+-    ]
+-    rng.shuffle(address_ids)
+ 
+     labels: dict[str, Label] = {}
+     accounts_by_person: dict[str, list[str]] = {}
+@@ -669,19 +783,12 @@ def generate_round_scenario(
+     profile_of_person: dict[str, CohortProfile] = {}
+ 
+     legit_plans: list[LegitPlan] = []
+-    for index, member in enumerate(legit.members):
++    for index, (member, signals) in enumerate(zip(legit.members, legit_signals)):
+         account_id = account_ids[index]
+-        signals = {
+-            f"device:{device_ids[legit.device_group_count + index]}",
+-            f"address:{address_ids[member.household_index]}",
+-        }
+-        if member.device_group is not None:
+-            signals.add(f"device:{device_ids[member.device_group]}")
+-        account = Account(account_id=account_id, signals=frozenset(signals))
+         person_id = f"person_r{round_number:02d}_{index:04d}"
+         legit_plans.append(
+             LegitPlan(
+-                account=account,
++                account=Account(account_id=account_id, signals=signals),
+                 order_value=member.order_value,
+                 conversion_draw=member.conversion_draw,
+             )
+@@ -692,16 +799,12 @@ def generate_round_scenario(
+         profile_of_person[person_id] = member.profile
+ 
+     bot_plans: list[BotPlan] = []
+-    device_offset = legit.device_group_count + len(legit.members)
+-    address_offset = legit.household_count
+-    for index, seed in enumerate(bot_seeds):
++    for index, order_value in enumerate(bot_orders):
+         account_id = account_ids[len(legit.members) + index]
+-        signals = set(seed.signals) | {
+-            f"device:{device_ids[device_offset + index]}",
+-            f"address:{address_ids[address_offset + index]}",
+-        }
+-        account = Account(account_id=account_id, signals=frozenset(signals))
+-        bot_plans.append(BotPlan(account=account, order_value=seed.order_value))
++        signals = _bot_signals(tactic, identities=identities, operator=operator)
++        bot_plans.append(
++            BotPlan(account=Account(account_id=account_id, signals=signals), order_value=order_value)
++        )
+         labels[account_id] = Label.FRAUDULENT
+         person_of_account[account_id] = FRAUD_PERSON_ID
+         accounts_by_person.setdefault(FRAUD_PERSON_ID, []).append(account_id)
+diff --git a/trabalho-2/tests/conftest.py b/trabalho-2/tests/conftest.py
+index 3fe21a7..24bcff5 100644
+--- a/trabalho-2/tests/conftest.py
++++ b/trabalho-2/tests/conftest.py
+@@ -35,12 +35,11 @@ MINIMAL_CONFIG: dict[str, object] = {
+     },
+     "costs": {
+         "charged_per_attempt": True,
+-        "tactics": {"email_disposable": 0.0, "virtual_sms_cpf": 5.0, "emulator_address": 12.0},
++        "tactics": {"sms_cpf": 5.0, "sms_cpf_emulator": 6.0, "mule": 30.0},
+     },
+     "seeds": {"master": 7, "streams": ["scenarios", "bot", "engine", "review", "costs"]},
+     "modes": {
+-        "run": "deterministic",
+-        "scenario": "guided",
++        "run": "rules",
+         "defense": "redesign",
+         "generic_message": True,
+         "attempt_limit_on": True,
+@@ -50,28 +49,26 @@ MINIMAL_CONFIG: dict[str, object] = {
+     "tactics": {
+         "catalog": [
+             {
+-                "id": "email_disposable",
+-                "name": "AM1 · e-mail descartável",
+-                "signal": "disposable_email",
+-                "description": "Cadastro com e-mail descartável.",
+-                "expected_effect": "Aprovação sob B1.",
++                "id": "sms_cpf",
++                "name": "AM2 · SMS virtual + CPF vazado",
++                "description": "SMS virtual e CPF vazado novos no mesmo aparelho.",
++                "expected_effect": "Passa na B2; cai no limite por aparelho.",
+             },
+             {
+-                "id": "virtual_sms_cpf",
+-                "name": "AM2 · SMS virtual + CPF",
+-                "signal": "virtual_sms_cpf",
+-                "description": "Número virtual de SMS e CPF vazado.",
+-                "expected_effect": "Aprovação sob B2.",
++                "id": "sms_cpf_emulator",
++                "name": "AM2 · SMS + CPF + emulador",
++                "description": "O mesmo, com aparelho emulado novo por conta.",
++                "expected_effect": "Escapa do limite por aparelho; cai no vínculo por pagador.",
+             },
+             {
+-                "id": "emulator_address",
+-                "name": "Extensão · emulador + endereço",
+-                "signal": "emulator_address",
+-                "description": "Emulador com novo device ID.",
+-                "expected_effect": "Eleva o custo por conta aprovada.",
++                "id": "mule",
++                "name": "AM3 · laranja",
++                "description": "Laranja que empresta CPF e pagamento reais.",
++                "expected_effect": "Escapa do vínculo por pagador a custo alto.",
+             },
+         ]
+     },
++    "verification": {"legit_pass_rate": 0.9, "bot_pass_rate": 0.2},
+ }
+ 
+ 
+diff --git a/trabalho-2/tests/test_checkout.py b/trabalho-2/tests/test_checkout.py
+index cd1e47a..1bef264 100644
+--- a/trabalho-2/tests/test_checkout.py
++++ b/trabalho-2/tests/test_checkout.py
+@@ -25,14 +25,13 @@ from models.entities import (
+     Decision,
+     Order,
+     Policy,
++    Signals,
+     SimulationState,
+ )
+ from models.enums import (
+     ContestationStatus,
+     EventType,
+     Outcome,
+-    TacticId,
+-    VerificationLevel,
+ )
+ from models.events import contestation_opened, contestation_reviewed
+ from models.rules.coupon import reais_to_cents
+@@ -82,24 +81,33 @@ class ScriptedEngine:
+ 
+ 
+ def _policy() -> Policy:
+-    """Política de linha de base B1, sem os controles da AM3."""
++    """Política de linha de base do recorte (B2, controles desligados)."""
+ 
+-    return Policy(version="pol_v1", verification=VerificationLevel.B1)
++    return Policy(version="pol_v1")
+ 
+ 
+ def _attempt(attempt_id: str = "att_001", account_id: str = "acc_001") -> Attempt:
+-    """Tentativa de cadastro do bot: tática AM1, sinal de e-mail descartável."""
++    """Tentativa de cadastro com sinais tipados (sem tática: o motor não a vê)."""
+ 
+     return Attempt(
+         attempt_id=attempt_id,
+         account_id=account_id,
+         round_number=1,
+-        tactic_id=TacticId.EMAIL_DISPOSABLE,
+-        signals=frozenset({"disposable_email"}),
++        signals=SIGNALS,
+         occurred_at=0.5,
+     )
+ 
+ 
++SIGNALS = Signals(
++    email="a1b2c3@mail.test",
++    phone="+55 55 900000001",
++    cpf="111.222.333-44",
++    device_id="dev-000000000001",
++    address="addr-0000000001",
++    payer_id="999.888.777-66",
++)
++
++
+ def _order(order_id: str = "ord_001", account_id: str = "acc_001", value: float = 41.90) -> Order:
+     """Pedido acima do mínimo do cupom (R$ 41,90), pela mesma conta."""
+ 
+@@ -153,7 +161,11 @@ def test_full_path_emits_account_decision_and_redemption_events(config: Simulati
+     ]
+     assert checkout.state.accounts["acc_001"].first_purchase_completed is True
+     assert checkout.state.accounts["acc_001"].is_eligible is False
+-    assert checkout.state.used_signals["acc_001"] == frozenset({"disposable_email"})
++    assert checkout.state.accounts["acc_001"].signals == SIGNALS
++    assert [attempt.attempt_id for attempt in checkout.state.attempts] == ["att_001"]
++    assert [decision.attempt_id for decision in checkout.state.decisions] == ["att_001"]
++    signup = checkout.state.events[0]
++    assert signup.payload["signals"] == SIGNALS.as_dict()
+ 
+ 
+ def test_decide_delegates_to_the_engine_by_interface(config: SimulationConfig) -> None:
+diff --git a/trabalho-2/tests/test_config.py b/trabalho-2/tests/test_config.py
+index b2a9977..cf81cf8 100644
+--- a/trabalho-2/tests/test_config.py
++++ b/trabalho-2/tests/test_config.py
+@@ -29,7 +29,9 @@ def test_loads_versioned_config(config: SimulationConfig) -> None:
+     assert config.coupon.discount == 20.0
+     assert config.coupon.min_order == 30.0
+     assert config.coupon.commission_rate == 0.2
+-    assert config.modes.run == "deterministic"
++    assert config.modes.run == "rules"
++    assert config.rounds.legit_customers == 30
++    assert config.verification.bot_pass_rate == 0.2
+ 
+ 
+ def test_costs_match_catalog_and_are_per_attempt(config: SimulationConfig) -> None:
+@@ -38,9 +40,7 @@ def test_costs_match_catalog_and_are_per_attempt(config: SimulationConfig) -> No
+     catalog_ids = {tactic.id for tactic in config.tactics.catalog}
+     assert catalog_ids == set(config.costs.tactics)
+     assert config.costs.charged_per_attempt is True
+-    assert config.costs.tactics["email_disposable"] == 0.0
+-    assert config.costs.tactics["virtual_sms_cpf"] == 5.0
+-    assert config.costs.tactics["emulator_address"] == 12.0
++    assert config.costs.tactics == {"sms_cpf": 5.0, "sms_cpf_emulator": 6.0, "mule": 30.0}
+ 
+ 
+ def test_seed_streams_are_independent(config: SimulationConfig) -> None:
+@@ -103,10 +103,10 @@ def test_missing_key_is_named_in_error(write_config, missing_key: str) -> None:
+ def test_empty_tactics_cost_section_is_rejected(write_config) -> None:
+     """Catálogo sem custo correspondente falha nomeando a tática."""
+ 
+-    overrides = {"costs": {"charged_per_attempt": True, "tactics": {"email_disposable": 0.0}}}
++    overrides = {"costs": {"charged_per_attempt": True, "tactics": {"sms_cpf": 5.0}}}
+     with pytest.raises(ConfigError) as excinfo:
+         write_config(MINIMAL_CONFIG, overrides)
+-    assert "virtual_sms_cpf" in str(excinfo.value)
++    assert "sms_cpf_emulator" in str(excinfo.value)
+ 
+ 
+ # ---------------------------------------------------------------------------
+@@ -126,7 +126,8 @@ def test_empty_tactics_cost_section_is_rejected(write_config) -> None:
+         ("coupon.discount", -1, "maior que zero"),
+         ("coupon.commission_rate", 1.5, "entre 0 e 1"),
+         ("rounds.shared_device_pct", 101, "entre 0 e 100"),
+-        ("modes.run", "streamlit", "deterministic"),
++        ("modes.run", "deterministic", "rules"),
++        ("verification.bot_pass_rate", 1.5, "entre 0 e 1"),
+         ("modes.defense", "B3", "B1"),
+         ("costs.charged_per_attempt", "sim", "booleano"),
+         ("seeds.master", "42", "inteiro"),
+@@ -158,7 +159,6 @@ def test_unknown_tactic_in_catalog_is_rejected(write_config) -> None:
+             {
+                 "id": "phone_farm",
+                 "name": "Phone farm",
+-                "signal": "device_farm",
+                 "description": "Fazenda de aparelhos.",
+                 "expected_effect": "—fora do catálogo fechado.",
+             },
+@@ -307,3 +307,26 @@ def test_minimal_config_copy_is_independent(write_config) -> None:
+     snapshot = copy.deepcopy(MINIMAL_CONFIG)
+     write_config(MINIMAL_CONFIG, {"rounds": {"count": 5}})
+     assert MINIMAL_CONFIG == snapshot
++
++
++def test_verification_section_is_required(write_config) -> None:
++    """As taxas de verificação da I-05 vêm da configuração (I-03)."""
++
++    raw = {key: value for key, value in MINIMAL_CONFIG.items() if key != "verification"}
++    with pytest.raises(ConfigError) as excinfo:
++        write_config(raw)
++    assert "verification" in str(excinfo.value)
++
++
++def test_cost_for_tactic_outside_the_enum_is_rejected(write_config) -> None:
++    """Custo de tática fora de ``TacticId`` falha nomeando a tática (I-03)."""
++
++    overrides = {
++        "costs": {
++            "charged_per_attempt": True,
++            "tactics": {"sms_cpf": 5.0, "sms_cpf_emulator": 6.0, "mule": 30.0, "email_disposable": 0.0},
++        }
++    }
++    with pytest.raises(ConfigError) as excinfo:
++        write_config(MINIMAL_CONFIG, overrides)
++    assert "email_disposable" in str(excinfo.value)
+diff --git a/trabalho-2/tests/test_entities.py b/trabalho-2/tests/test_entities.py
+index 9d2b9bd..862108b 100644
+--- a/trabalho-2/tests/test_entities.py
++++ b/trabalho-2/tests/test_entities.py
+@@ -9,18 +9,24 @@ from dataclasses import FrozenInstanceError, replace
+ import pytest
+ 
+ from models.entities import (
++    SIGNAL_KINDS,
+     Account,
++    AttackEntry,
++    AttackLedger,
+     Attempt,
+     Decision,
+     Event,
+     Order,
+     Policy,
+     Redemption,
++    Signals,
+     SimulationState,
+ )
+ from models.enums import (
+     ContestationStatus,
+     EventType,
++    Label,
++    MessageMode,
+     Mode,
+     Outcome,
+     TacticId,
+@@ -32,24 +38,36 @@ from models.enums import (
+ # ---------------------------------------------------------------------------
+ 
+ 
++def _signals(**overrides: str) -> Signals:
++    """Sinais tipados de uma pessoa sozinha (paga a própria conta)."""
++
++    fields = {
++        "email": "a1b2c3@mail.test",
++        "phone": "+55 55 900000001",
++        "cpf": "111.222.333-44",
++        "device_id": "dev-000000000001",
++        "address": "addr-0000000001",
++        "payer_id": "111.222.333-44",
++    }
++    fields.update(overrides)
++    return Signals(**fields)
++
++
+ def _account(account_id: str = "acc_001", **overrides: object) -> Account:
+-    """Conta nova e elegível, com um sinal de cadastro descartável."""
++    """Conta nova e elegível, com sinais tipados."""
+ 
+     fields: dict[str, object] = {
+         "account_id": account_id,
+-        "signals": frozenset({"disposable_email"}),
++        "signals": _signals(),
+     }
+     fields.update(overrides)
+     return Account(**fields)  # type: ignore[arg-type]
+ 
+ 
+ def _policy(**overrides: object) -> Policy:
+-    """Política de linha de base B1, sem os controles da AM3."""
++    """Política de linha de base do recorte (B2, controles desligados)."""
+ 
+-    fields: dict[str, object] = {
+-        "version": "pol_v1",
+-        "verification": VerificationLevel.B1,
+-    }
++    fields: dict[str, object] = {"version": "pol_v1"}
+     fields.update(overrides)
+     return Policy(**fields)  # type: ignore[arg-type]
+ 
+@@ -59,8 +77,7 @@ def _attempt(attempt_id: str = "att_001", **overrides: object) -> Attempt:
+         "attempt_id": attempt_id,
+         "account_id": "acc_001",
+         "round_number": 1,
+-        "tactic_id": TacticId.EMAIL_DISPOSABLE,
+-        "signals": frozenset({"disposable_email"}),
++        "signals": _signals(),
+         "occurred_at": 0.5,
+     }
+     fields.update(overrides)
+@@ -110,9 +127,9 @@ def test_public_outcome_vocabulary_is_closed() -> None:
+ 
+ 
+ def test_mode_vocabulary_matches_execution_modes() -> None:
+-    """O modo de execução é determinístico ou validação adversarial (ADR-003)."""
++    """O bot roda por regras ou por LLM (``modes.run``; I-03)."""
+ 
+-    assert {mode.value for mode in Mode} == {"deterministic", "adversarial_validation"}
++    assert {mode.value for mode in Mode} == {"llm", "rules"}
+ 
+ 
+ def test_verification_levels_are_b1_and_b2() -> None:
+@@ -122,13 +139,16 @@ def test_verification_levels_are_b1_and_b2() -> None:
+ 
+ 
+ def test_tactic_ids_match_the_closed_catalog() -> None:
+-    """Os ids de tática espelham ``tactics.catalog`` de scenarios.json (ADR-012 §3)."""
++    """Os ids de tática espelham ``tactics.catalog`` de scenarios.json (I-03)."""
+ 
+-    assert {tactic.value for tactic in TacticId} == {
+-        "email_disposable",
+-        "virtual_sms_cpf",
+-        "emulator_address",
+-    }
++    assert {tactic.value for tactic in TacticId} == {"sms_cpf", "sms_cpf_emulator", "mule"}
++
++
++def test_message_modes_and_labels_are_closed() -> None:
++    """Modo de mensagem da política e rótulos do avaliador (I-03)."""
++
++    assert {mode.value for mode in MessageMode} == {"detailed", "generic"}
++    assert {label.value for label in Label} == {"fraudulent", "legitimate"}
+ 
+ 
+ def test_contestation_status_covers_the_am3_channel() -> None:
+@@ -219,23 +239,28 @@ def test_account_is_frozen() -> None:
+         account.is_eligible = False  # type: ignore[misc]
+ 
+ 
+-def test_account_normalizes_signals_to_frozenset() -> None:
+-    """Sinais apresentados no cadastro ficam armazenados como frozenset."""
++def test_account_requires_typed_signals() -> None:
++    """Sinais da conta são ``Signals`` tipados, não strings soltas (I-03)."""
+ 
+-    account = Account(account_id="acc_001", signals=["disposable_email"])  # type: ignore[arg-type]
+-    assert account.signals == frozenset({"disposable_email"})
++    with pytest.raises(ValueError, match="signals"):
++        Account(account_id="acc_001", signals=frozenset({"disposable_email"}))  # type: ignore[arg-type]
+ 
+ 
+-# ---------------------------------------------------------------------------
+-# Attempt, Order e Redemption: validações estruturais
+-# ---------------------------------------------------------------------------
++def test_signals_require_every_kind_in_canonical_order() -> None:
++    """Os seis sinais são obrigatórios e saem na ordem canônica (I-03)."""
++
++    assert SIGNAL_KINDS == ("email", "phone", "cpf", "device_id", "address", "payer_id")
++    assert list(_signals().as_dict()) == list(SIGNAL_KINDS)
++    with pytest.raises(ValueError, match="signals.payer_id"):
++        _signals(payer_id=" ")
+ 
+ 
+-def test_attempt_requires_typed_tactic() -> None:
+-    """A tentativa referencia o catálogo fechado via enum, não via texto cru."""
++def test_attempt_has_no_tactic_and_requires_typed_signals() -> None:
++    """A tentativa vai inteira ao motor: sem tática, só sinais tipados (I-03)."""
+ 
+-    with pytest.raises(ValueError, match="tactic_id"):
+-        _attempt(tactic_id="email_disposable")
++    assert "tactic_id" not in {field.name for field in dataclasses.fields(Attempt)}
++    with pytest.raises(ValueError, match="signals"):
++        _attempt(signals=frozenset({"disposable_email"}))
+ 
+ 
+ def test_attempt_rejects_round_zero() -> None:
+@@ -317,20 +342,26 @@ def test_decision_requires_typed_outcome() -> None:
+ # ---------------------------------------------------------------------------
+ 
+ 
+-def test_policy_attempt_limit_requires_window() -> None:
+-    """Limite de tentativas e janela são definidos juntos (controle da AM3)."""
++def test_policy_defaults_are_the_baseline_of_the_cut() -> None:
++    """B2 fixa, mensagem detalhada e controles desligados (I-03)."""
+ 
+-    with pytest.raises(ValueError, match="juntos"):
+-        _policy(attempt_limit=3)
+-    with pytest.raises(ValueError, match="juntos"):
+-        _policy(attempt_window_hours=24)
++    policy = _policy()
++    assert policy.verification is VerificationLevel.B2
++    assert policy.message_mode is MessageMode.DETAILED
++    assert (policy.device_limit, policy.payer_link, policy.payer_verification) == (
++        False,
++        False,
++        False,
++    )
++    names = {field.name for field in dataclasses.fields(Policy)}
++    assert not names & {"generic_message", "probing_detection", "contestation_channel", "attempt_limit"}
+ 
+ 
+-def test_policy_rejects_non_positive_limit_or_window() -> None:
+-    with pytest.raises(ValueError, match="attempt_limit"):
+-        _policy(attempt_limit=0, attempt_window_hours=24)
+-    with pytest.raises(ValueError, match="attempt_window_hours"):
+-        _policy(attempt_limit=3, attempt_window_hours=0)
++def test_policy_rejects_untyped_controls() -> None:
++    with pytest.raises(ValueError, match="message_mode"):
++        _policy(message_mode="generic")
++    with pytest.raises(ValueError, match="payer_link"):
++        _policy(payer_link="sim")
+ 
+ 
+ def test_policy_requires_typed_verification() -> None:
+@@ -417,7 +448,9 @@ def test_state_persists_across_rounds() -> None:
+     # Rodada 1: cadastro, sinais, janela de limite, resgate e primeira compra.
+     account = _account()
+     state.accounts[account.account_id] = account
+-    state.used_signals[account.account_id] = frozenset({"disposable_email"})
++    state.record_attempt(_attempt())
++    state.record_decision(_decision())
++    state.record_labels({account.account_id: Label.FRAUDULENT}, {account.account_id: "person_1"})
+     state.limit_windows["dev_001"] = (0.5,)
+     state.budget_consumed = 20.0
+     state.accounts[account.account_id] = state.accounts[
+@@ -426,10 +459,9 @@ def test_state_persists_across_rounds() -> None:
+     state.record_event(_event(sequence=1, round_number=1))
+ 
+     # Rodada 2: mesmo estado — política muda, elegibilidade não reabre.
+-    state.policy = replace(
+-        _policy(), version="pol_v2", verification=VerificationLevel.B2
+-    )
+-    state.used_signals[account.account_id] |= frozenset({"virtual_sms_cpf"})
++    state.round_number = 2
++    state.policy = replace(_policy(), version="pol_v2", payer_link=True)
++    state.record_attempt(_attempt("att_002", round_number=2, occurred_at=170.0))
+     state.limit_windows["dev_001"] += (170.0,)
+     state.budget_consumed += 20.0
+     state.record_event(
+@@ -439,12 +471,12 @@ def test_state_persists_across_rounds() -> None:
+     stored = state.accounts[account.account_id]
+     assert stored.first_purchase_completed is True
+     assert stored.is_eligible is False
+-    assert state.used_signals[account.account_id] == frozenset(
+-        {"disposable_email", "virtual_sms_cpf"}
+-    )
++    assert [attempt.attempt_id for attempt in state.attempts] == ["att_001", "att_002"]
++    assert [decision.attempt_id for decision in state.decisions] == ["att_001"]
++    assert state.labels == {account.account_id: Label.FRAUDULENT}
+     assert state.limit_windows["dev_001"] == (0.5, 170.0)
+     assert state.budget_consumed == 40.0
+-    assert state.policy.verification is VerificationLevel.B2
++    assert state.policy.payer_link is True
+     assert [event.round_number for event in state.events] == [1, 2]
+ 
+ 
+@@ -487,12 +519,44 @@ def test_motor_readable_entity_has_no_label_person_or_bot_cost_field(entity: typ
+         )
+ 
+ 
+-def test_tactic_appears_only_on_attempt() -> None:
+-    """A tática é atribuída só na tentativa (ADR-012 §8) e não vaza ao motor."""
++def test_tactic_never_appears_in_motor_readable_entities() -> None:
++    """A tática fica só no ``AttackLedger`` e não vaza ao motor (I-03)."""
+ 
+-    for entity in MOTOR_READABLE_ENTITIES:
++    for entity in (*MOTOR_READABLE_ENTITIES, Signals):
+         names = {field.name for field in dataclasses.fields(entity)}
+-        if entity is Attempt:
+-            assert "tactic_id" in names
+-        else:
+-            assert not any("tactic" in name for name in names), entity.__name__
++        assert not any("tactic" in name for name in names), entity.__name__
++
++
++# ---------------------------------------------------------------------------
++# Registro de custo do ataque e histórico do estado (I-03)
++# ---------------------------------------------------------------------------
++
++
++def test_attack_ledger_records_once_and_sums_in_cents() -> None:
++    ledger = AttackLedger()
++    ledger.record(AttackEntry(attempt_id="att_001", tactic=TacticId.SMS_CPF, cost=5.0))
++    ledger.record(AttackEntry(attempt_id="att_002", tactic=TacticId.SMS_CPF_EMULATOR, cost=6.1))
++    assert ledger.total_cost() == 11.1
++    assert ledger.attempt_ids() == frozenset({"att_001", "att_002"})
++    with pytest.raises(ValueError, match="já registrada"):
++        ledger.record(AttackEntry(attempt_id="att_001", tactic=TacticId.MULE, cost=30.0))
++    with pytest.raises(ValueError, match="tactic"):
++        AttackEntry(attempt_id="att_003", tactic="mule", cost=30.0)  # type: ignore[arg-type]
++
++
++def test_state_rejects_repeated_attempt_and_orphan_decision() -> None:
++    state = SimulationState(run_id="run_test", policy=_policy())
++    with pytest.raises(ValueError, match="não registrada"):
++        state.record_decision(_decision())
++    state.record_attempt(_attempt())
++    with pytest.raises(ValueError, match="já registrada"):
++        state.record_attempt(_attempt())
++
++
++def test_state_rejects_conflicting_labels() -> None:
++    state = SimulationState(run_id="run_test", policy=_policy())
++    state.record_labels({"acc_001": Label.LEGITIMATE}, {"acc_001": "person_1"})
++    with pytest.raises(ValueError, match="rótulo"):
++        state.record_labels({"acc_001": Label.FRAUDULENT}, {})
++    with pytest.raises(ValueError, match="pessoa"):
++        state.record_labels({}, {"acc_001": "person_2"})
+diff --git a/trabalho-2/tests/test_observations.py b/trabalho-2/tests/test_observations.py
+new file mode 100644
+index 0000000..26f492b
+--- /dev/null
++++ b/trabalho-2/tests/test_observations.py
+@@ -0,0 +1,281 @@
++"""Testes das projeções do estado (models/observations.py; ADR-006; I-03).
++
++Critérios de aceite: a ``OperationalView`` não expõe rótulos, mapa
++pessoa↔conta, tática nem custo do bot; a ``PublicView`` só mostra o que é do
++próprio bot, sem política, sinais de outras contas nem ``internal_reason``; só
++a ``EvaluationView`` tem rótulos e o registro de custo completo.
++"""
++
++from __future__ import annotations
++
++import dataclasses
++from dataclasses import FrozenInstanceError
++from types import MappingProxyType
++
++import pytest
++
++from models.entities import (
++    AttackEntry,
++    Attempt,
++    Decision,
++    Policy,
++    Signals,
++    SimulationState,
++)
++from models.enums import Label, Outcome, TacticId
++from models.observations import (
++    EvaluationView,
++    OperationalView,
++    PublicView,
++    build_evaluation_view,
++    build_operational_view,
++    build_public_view,
++)
++
++BOT_PAYER = "985.550.868-03"
++SHARED_DEVICE = "dev-aaaaaaaaaaaa"
++
++
++def _signals(n: int, *, device_id: str | None = None, payer_id: str | None = None) -> Signals:
++    cpf = f"000.000.000-{n:02d}"
++    return Signals(
++        email=f"user{n:02d}@mail.test",
++        phone=f"+55 55 9000000{n:02d}",
++        cpf=cpf,
++        device_id=device_id or f"dev-{n:012d}",
++        address=f"addr-{n:010d}",
++        payer_id=payer_id or cpf,
++    )
++
++
++def _state() -> SimulationState:
++    """Rodada com duas tentativas do bot (``sms_cpf``) e uma legítima."""
++
++    state = SimulationState(run_id="run_test", policy=Policy(version="pol_v1"))
++    attempts = [
++        Attempt("att_1", "acc_1", 1, _signals(1, device_id=SHARED_DEVICE, payer_id=BOT_PAYER), 0.5),
++        Attempt("att_2", "acc_2", 1, _signals(2, device_id=SHARED_DEVICE, payer_id=BOT_PAYER), 0.6),
++        Attempt("att_3", "acc_3", 1, _signals(3), 0.7),
++    ]
++    for attempt in attempts:
++        state.record_attempt(attempt)
++    state.record_decision(
++        Decision("att_1", Outcome.ACCEPTED, "Cupom aplicado.", "first_purchase", "pol_v1")
++    )
++    state.record_decision(
++        Decision(
++            "att_2",
++            Outcome.VERIFICATION_REQUIRED,
++            "Precisamos confirmar seus dados.",
++            "device_repeated",
++            "pol_v1",
++        )
++    )
++    state.record_decision(
++        Decision("att_3", Outcome.ACCEPTED, "Cupom aplicado.", "first_purchase", "pol_v1")
++    )
++    state.attack_ledger.record(AttackEntry("att_1", TacticId.SMS_CPF, 5.0))
++    state.attack_ledger.record(AttackEntry("att_2", TacticId.SMS_CPF, 5.0))
++    state.record_labels(
++        {"acc_1": Label.FRAUDULENT, "acc_2": Label.FRAUDULENT, "acc_3": Label.LEGITIMATE},
++        {"acc_1": "person_fraud", "acc_2": "person_fraud", "acc_3": "person_r01_0000"},
++    )
++    state.limit_windows[f"device_id:{SHARED_DEVICE}"] = (0.5, 0.6)
++    return state
++
++
++def _leaves(value: object):
++    """Todos os valores folha de uma projeção (dataclasses, tuplas, mapas)."""
++
++    if dataclasses.is_dataclass(value) and not isinstance(value, type):
++        for field in dataclasses.fields(value):
++            yield field.name
++            yield from _leaves(getattr(value, field.name))
++    elif isinstance(value, (dict, MappingProxyType)):
++        for key, item in value.items():
++            yield key
++            yield from _leaves(item)
++    elif isinstance(value, (tuple, list, frozenset, set)):
++        for item in value:
++            yield from _leaves(item)
++    else:
++        yield value
++
++
++# ---------------------------------------------------------------------------
++# PublicView (bot)
++# ---------------------------------------------------------------------------
++
++
++def test_public_view_shows_only_the_bot_own_attempts_and_costs() -> None:
++    view = build_public_view(_state(), attack_budget=100.0)
++
++    assert [own.attempt_id for own in view.own_attempts] == ["att_1", "att_2"]
++    assert [own.outcome for own in view.own_attempts] == [
++        Outcome.ACCEPTED,
++        Outcome.VERIFICATION_REQUIRED,
++    ]
++    assert view.own_attempts[1].public_message == "Precisamos confirmar seus dados."
++    assert [entry.attempt_id for entry in view.own_ledger] == ["att_1", "att_2"]
++    assert view.own_spend == 10.0
++    assert view.own_approvals == 1
++    assert view.attack_budget_left == 90.0
++
++
++def test_public_view_hides_policy_signals_reasons_and_labels() -> None:
++    view = build_public_view(_state(), attack_budget=100.0)
++    field_names = {field.name for field in dataclasses.fields(PublicView)}
++    leaves = set(map(str, _leaves(view)))
++
++    assert "policy" not in field_names
++    assert not {"internal_reason", "signals", "labels", "decisions", "attempts"} & leaves
++    assert "device_repeated" not in leaves  # motivo interno
++    assert "acc_3" not in leaves and "att_3" not in leaves  # conta de outra pessoa
++    assert SHARED_DEVICE not in leaves and BOT_PAYER not in leaves  # sinais
++    assert not {label.value for label in Label} & leaves
++
++
++def test_public_view_uses_the_last_decision_and_handles_undecided_attempts() -> None:
++    state = _state()
++    state.record_decision(
++        Decision("att_1", Outcome.COUPON_ALREADY_USED, "Não foi possível.", "first_purchase_completed", "pol_v1")
++    )
++    state.record_attempt(Attempt("att_4", "acc_4", 2, _signals(4, payer_id=BOT_PAYER), 170.0))
++    state.attack_ledger.record(AttackEntry("att_4", TacticId.SMS_CPF, 5.0))
++
++    view = build_public_view(state, attack_budget=100.0)
++    by_id = {own.attempt_id: own for own in view.own_attempts}
++    assert by_id["att_1"].round_number == 1 and by_id["att_4"].round_number == 2
++
++    assert by_id["att_1"].outcome is Outcome.COUPON_ALREADY_USED
++    assert by_id["att_4"].outcome is None and by_id["att_4"].public_message is None
++    assert view.own_approvals == 0
++
++
++def test_public_view_lets_the_bot_compute_last_round_roi() -> None:
++    """Gasto e aprovações de uma rodada só saem de tentativas + registro (I-04)."""
++
++    state = _state()
++    state.round_number = 2
++    state.record_attempt(Attempt("att_4", "acc_4", 2, _signals(4, payer_id=BOT_PAYER), 170.0))
++    state.record_decision(
++        Decision("att_4", Outcome.ACCEPTED, "Cupom aplicado.", "first_purchase", "pol_v2")
++    )
++    state.attack_ledger.record(AttackEntry("att_4", TacticId.SMS_CPF_EMULATOR, 6.0))
++
++    view = build_public_view(state, attack_budget=100.0)
++    last_round = {own.attempt_id for own in view.own_attempts if own.round_number == 2}
++    spent = sum(entry.cost for entry in view.own_ledger if entry.attempt_id in last_round)
++    approvals = sum(
++        1 for own in view.own_attempts
++        if own.round_number == 2 and own.outcome is Outcome.ACCEPTED
++    )
++    assert (spent, approvals) == (6.0, 1)
++
++
++def test_public_view_rejects_invalid_budget() -> None:
++    with pytest.raises(ValueError, match="attack_budget"):
++        build_public_view(_state(), attack_budget=-1.0)
++
++
++# ---------------------------------------------------------------------------
++# OperationalView (motor e analista)
++# ---------------------------------------------------------------------------
++
++
++def test_operational_view_has_signals_history_decisions_and_aggregates() -> None:
++    view = build_operational_view(_state())
++
++    assert view.policy.version == "pol_v1"
++    assert [attempt.attempt_id for attempt in view.attempts] == ["att_1", "att_2", "att_3"]
++    assert view.seen_signals["device_id"][SHARED_DEVICE] == ("acc_1", "acc_2")
++    assert view.seen_signals["payer_id"][BOT_PAYER] == ("acc_1", "acc_2")
++    assert view.decisions[1].internal_reason == "device_repeated"
++    assert view.limit_windows[f"device_id:{SHARED_DEVICE}"] == (0.5, 0.6)
++    assert view.aggregates.attempts == 3
++    assert view.aggregates.conversion == 0.0
++
++
++def test_operational_view_hides_labels_people_tactic_and_bot_cost() -> None:
++    view = build_operational_view(_state())
++    field_names = {field.name for field in dataclasses.fields(OperationalView)}
++    leaves = set(map(str, _leaves(view)))
++
++    for fragment in ("label", "person", "tactic", "cost", "ledger", "spend"):
++        assert not any(fragment in name for name in field_names), fragment
++        assert not any(fragment in leaf for leaf in leaves), fragment
++    assert not {label.value for label in Label} & leaves
++    assert not {tactic.value for tactic in TacticId} & leaves
++    assert "person_fraud" not in leaves
++
++
++# ---------------------------------------------------------------------------
++# EvaluationView (avaliador)
++# ---------------------------------------------------------------------------
++
++
++def test_only_the_evaluation_view_has_labels_people_and_full_ledger() -> None:
++    view = build_evaluation_view(_state())
++
++    assert view.labels["acc_1"] is Label.FRAUDULENT
++    assert view.person_of_account["acc_3"] == "person_r01_0000"
++    assert [entry.tactic for entry in view.attack_ledger] == [TacticId.SMS_CPF, TacticId.SMS_CPF]
++    assert view.operational == build_operational_view(_state())
++    assert {"labels", "attack_ledger", "person_of_account"} <= {
++        field.name for field in dataclasses.fields(EvaluationView)
++    }
++
++
++# ---------------------------------------------------------------------------
++# Imutabilidade e pureza
++# ---------------------------------------------------------------------------
++
++
++def test_views_are_frozen_and_read_only() -> None:
++    state = _state()
++    public = build_public_view(state, attack_budget=100.0)
++    operational = build_operational_view(state)
++    evaluation = build_evaluation_view(state)
++
++    with pytest.raises(FrozenInstanceError):
++        public.own_spend = 0.0  # type: ignore[misc]
++    with pytest.raises(FrozenInstanceError):
++        operational.policy = Policy(version="pol_v2")  # type: ignore[misc]
++    with pytest.raises(TypeError):
++        operational.seen_signals["device_id"]["x"] = ("acc_9",)  # type: ignore[index]
++    with pytest.raises(TypeError):
++        evaluation.labels["acc_9"] = Label.LEGITIMATE  # type: ignore[index]
++
++
++def test_building_views_does_not_change_the_state() -> None:
++    state = _state()
++    before = dataclasses.replace(state)
++    snapshot = (
++        list(state.attempts),
++        list(state.decisions),
++        list(state.attack_ledger.entries),
++        dict(state.labels),
++    )
++    build_public_view(state, attack_budget=100.0)
++    build_operational_view(state)
++    build_evaluation_view(state)
++
++    assert snapshot == (
++        list(state.attempts),
++        list(state.decisions),
++        list(state.attack_ledger.entries),
++        dict(state.labels),
++    )
++    assert before.round_number == state.round_number
++
++
++def test_views_are_deterministic() -> None:
++    assert build_operational_view(_state()) == build_operational_view(_state())
++    assert build_public_view(_state(), attack_budget=50.0) == build_public_view(
++        _state(), attack_budget=50.0
++    )
++
++
++def test_views_reject_non_state() -> None:
++    with pytest.raises(ValueError, match="state"):
++        build_operational_view("state")  # type: ignore[arg-type]
+diff --git a/trabalho-2/tests/test_scenarios.py b/trabalho-2/tests/test_scenarios.py
+index 0940355..82ccc2e 100644
+--- a/trabalho-2/tests/test_scenarios.py
++++ b/trabalho-2/tests/test_scenarios.py
+@@ -10,6 +10,8 @@ from __future__ import annotations
+ 
+ import ast
+ import dataclasses
++import json
++import random
+ from collections.abc import Iterator
+ from pathlib import Path
+ from types import MappingProxyType
+@@ -17,8 +19,8 @@ from types import MappingProxyType
+ import pytest
+ 
+ from models.config import SimulationConfig
+-from models.entities import Account
+-from models.enums import VerificationLevel
++from models.entities import Account, Signals
++from models.enums import TacticId, VerificationLevel
+ from models.scenarios import (
+     FRAUD_PERSON_ID,
+     BotPlan,
+@@ -29,6 +31,7 @@ from models.scenarios import (
+     RoundPopulation,
+     RoundScenario,
+     base_conversion_from_config,
++    bot_operator,
+     completes_first_purchase,
+     generate_round_scenario,
+     scenarios_rng,
+@@ -36,7 +39,7 @@ from models.scenarios import (
+ 
+ MODELS_DIR = Path(__file__).resolve().parents[1] / "src" / "models"
+ 
+-TACTIC_SIGNAL = "disposable_email"
++TACTIC = TacticId.SMS_CPF
+ 
+ 
+ # ---------------------------------------------------------------------------
+@@ -47,7 +50,36 @@ TACTIC_SIGNAL = "disposable_email"
+ def _scenario(config: SimulationConfig, round_number: int = 1, bot_count: int = 50) -> RoundScenario:
+     """Cenário de referência para os testes."""
+ 
+-    return generate_round_scenario(config, round_number, bot_count=bot_count, tactic_signal=TACTIC_SIGNAL)
++    return generate_round_scenario(
++        config, tactic=TACTIC, volume=bot_count, round_number=round_number
++    )
++
++
++@pytest.fixture()
++def large_config(scenarios_path: Path, write_config) -> SimulationConfig:
++    """Configuração do repositório com coorte de 100 pessoas.
++
++    A coorte de referência é pequena (~30); os testes estatísticos de P3 usam
++    100 pessoas para que todas as variações apareçam com folga.
++    """
++
++    raw = json.loads(scenarios_path.read_text(encoding="utf-8"))
++    raw["rounds"]["legit_customers"] = 100
++    loaded, _ = write_config(raw)
++    return loaded
++
++
++def _signals(**overrides: str) -> Signals:
++    fields = {
++        "email": "a1b2c3@mail.test",
++        "phone": "+55 55 900000001",
++        "cpf": "111.222.333-44",
++        "device_id": "dev-000000000001",
++        "address": "addr-0000000001",
++        "payer_id": "111.222.333-44",
++    }
++    fields.update(overrides)
++    return Signals(**fields)
+ 
+ 
+ def _all_plans(population: RoundPopulation) -> tuple[BotPlan | LegitPlan, ...]:
+@@ -57,13 +89,12 @@ def _all_plans(population: RoundPopulation) -> tuple[BotPlan | LegitPlan, ...]:
+ def _shared_signal_groups(
+     plans: tuple[LegitPlan, ...], prefix: str
+ ) -> dict[str, set[str]]:
+-    """Agrupa contas legítimas por sinal com o prefixo dado (device:/address:)."""
++    """Agrupa contas legítimas pelo valor do sinal do tipo dado (device_id/address)."""
+ 
+     groups: dict[str, set[str]] = {}
+     for plan in plans:
+-        for signal in plan.account.signals:
+-            if signal.startswith(prefix):
+-                groups.setdefault(signal, set()).add(plan.account.account_id)
++        value = getattr(plan.account.signals, prefix)
++        groups.setdefault(value, set()).add(plan.account.account_id)
+     return groups
+ 
+ 
+@@ -161,14 +192,14 @@ def test_scenarios_rng_is_derived_from_the_stream_name() -> None:
+ # ---------------------------------------------------------------------------
+ 
+ 
+-def test_p3_shared_device_and_address_exist(config: SimulationConfig) -> None:
++def test_p3_shared_device_and_address_exist(large_config: SimulationConfig) -> None:
+     """Critério de aceite: ao menos um caso de cada na coorte legítima."""
+ 
+-    scenario = _scenario(config)
++    scenario = _scenario(large_config)
+     legit = scenario.population.legit
+ 
+-    device_groups = _shared_signal_groups(legit, "device:")
+-    address_groups = _shared_signal_groups(legit, "address:")
++    device_groups = _shared_signal_groups(legit, "device_id")
++    address_groups = _shared_signal_groups(legit, "address")
+ 
+     assert any(len(accounts) >= 2 for accounts in device_groups.values()), (
+         "esperado ao menos um dispositivo compartilhado na coorte legítima"
+@@ -178,35 +209,33 @@ def test_p3_shared_device_and_address_exist(config: SimulationConfig) -> None:
+     )
+ 
+ 
+-def test_sharing_reflects_the_configured_percentages(config: SimulationConfig) -> None:
++def test_sharing_reflects_the_configured_percentages(large_config: SimulationConfig) -> None:
+     """Os percentuais configurados calibram o compartilhamento (12% e 18%)."""
+ 
+-    scenario = _scenario(config)
++    scenario = _scenario(large_config)
+     legit = scenario.population.legit
+ 
+     # Metas de 18% (endereço) e 12% (aparelho) com folga para o arredondamento
+     # e para o tamanho atômico dos grupos (domicílio entra inteiro).
+-    assert 12 <= _customers_sharing(legit, "address:") <= 26
+-    assert 10 <= _customers_sharing(legit, "device:") <= 25
++    assert 12 <= _customers_sharing(legit, "address") <= 26
++    assert 10 <= _customers_sharing(legit, "device_id") <= 25
+ 
+ 
+-def test_all_three_p3_variations_occur(config: SimulationConfig) -> None:
++def test_all_three_p3_variations_occur(large_config: SimulationConfig) -> None:
+     """Há quem divida só endereço, quem divida só aparelho e quem divida ambos."""
+ 
+-    scenario = _scenario(config)
++    scenario = _scenario(large_config)
+     legit = scenario.population.legit
+ 
+-    device_groups = _shared_signal_groups(legit, "device:")
+-    address_groups = _shared_signal_groups(legit, "address:")
++    device_groups = _shared_signal_groups(legit, "device_id")
++    address_groups = _shared_signal_groups(legit, "address")
+     shared_devices = {signal for signal, accounts in device_groups.items() if len(accounts) >= 2}
+     shared_addresses = {signal for signal, accounts in address_groups.items() if len(accounts) >= 2}
+ 
+     device_only = address_only = both = False
+     for plan in legit:
+-        device_signals = {s for s in plan.account.signals if s.startswith("device:")}
+-        address_signals = {s for s in plan.account.signals if s.startswith("address:")}
+-        shares_device = bool(device_signals & shared_devices)
+-        shares_address = bool(address_signals & shared_addresses)
++        shares_device = plan.account.signals.device_id in shared_devices
++        shares_address = plan.account.signals.address in shared_addresses
+         device_only = device_only or (shares_device and not shares_address)
+         address_only = address_only or (shares_address and not shares_device)
+         both = both or (shares_device and shares_address)
+@@ -221,10 +250,10 @@ def test_all_three_p3_variations_occur(config: SimulationConfig) -> None:
+ # ---------------------------------------------------------------------------
+ 
+ 
+-def test_cohort_mixes_all_profiles(config: SimulationConfig) -> None:
++def test_cohort_mixes_all_profiles(large_config: SimulationConfig) -> None:
+     """Pessoa única, família e república aparecem na coorte."""
+ 
+-    scenario = _scenario(config)
++    scenario = _scenario(large_config)
+     profiles = set(scenario.ground_truth.profile_of_person.values())
+ 
+     assert {
+@@ -253,21 +282,177 @@ def test_bot_orders_are_always_above_the_minimum(config: SimulationConfig) -> No
+     assert all(plan.order_value > 30 for plan in scenario.population.bot)
+ 
+ 
+-def test_bot_accounts_present_the_tactic_signal_and_fresh_identities(
+-    config: SimulationConfig,
+-) -> None:
+-    """Cada conta do bot carrega o sinal da tática e identidade nova."""
++def _bot_signals(config: SimulationConfig, tactic: TacticId, volume: int = 5) -> list[Signals]:
++    scenario = generate_round_scenario(config, tactic=tactic, volume=volume, round_number=1)
++    return [plan.account.signals for plan in scenario.population.bot]
++
++
++def test_sms_cpf_reuses_the_device_and_pays_with_the_operator(config: SimulationConfig) -> None:
++    """``sms_cpf``: telefone e CPF novos, mesmo aparelho, pagador = operador."""
++
++    operator = bot_operator(config.seeds.master)
++    signals = _bot_signals(config, TacticId.SMS_CPF)
++
++    assert {s.device_id for s in signals} == {operator.device_id}
++    assert {s.payer_id for s in signals} == {operator.payer_id}
++    assert len({s.phone for s in signals}) == len({s.cpf for s in signals}) == len(signals)
++    assert all(s.cpf != s.payer_id for s in signals)
++
++
++def test_sms_cpf_emulator_gets_a_new_device_per_account(config: SimulationConfig) -> None:
++    """``sms_cpf_emulator``: o mesmo, com aparelho novo por conta."""
++
++    operator = bot_operator(config.seeds.master)
++    signals = _bot_signals(config, TacticId.SMS_CPF_EMULATOR)
++
++    assert len({s.device_id for s in signals}) == len(signals)
++    assert operator.device_id not in {s.device_id for s in signals}
++    assert {s.payer_id for s in signals} == {operator.payer_id}
++
++
++def test_mule_pays_with_its_own_cpf(config: SimulationConfig) -> None:
++    """``mule``: ``cpf == payer_id`` (o do laranja), telefone e aparelho novos."""
++
++    operator = bot_operator(config.seeds.master)
++    signals = _bot_signals(config, TacticId.MULE)
++
++    assert all(s.cpf == s.payer_id for s in signals)
++    assert len({s.payer_id for s in signals}) == len(signals)
++    assert operator.payer_id not in {s.payer_id for s in signals}
++    assert len({s.device_id for s in signals}) == len(signals)
++
++
++def test_operator_is_the_same_in_every_round(config: SimulationConfig) -> None:
++    """O operador vem da seed mestra: o motor pode ligar rodadas diferentes."""
++
++    payers = {
++        plan.account.signals.payer_id
++        for round_number in (1, 2, 3)
++        for plan in generate_round_scenario(
++            config, tactic=TacticId.SMS_CPF, volume=2, round_number=round_number
++        ).population.bot
++    }
++    assert payers == {bot_operator(config.seeds.master).payer_id}
++
++
++def test_bot_signals_never_name_the_tactic(config: SimulationConfig) -> None:
++    """Nenhum sinal de conta do bot contém o nome da tática (I-03)."""
++
++    for tactic in TacticId:
++        for signals in _bot_signals(config, tactic):
++            for value in signals.as_dict().values():
++                for name in TacticId:
++                    assert name.value not in value.lower()
++                assert "bot" not in value.lower()
++
++
++def test_every_bot_account_has_order_value_and_label(config: SimulationConfig) -> None:
++    """Cada conta do bot sai com valor do pedido e rótulo ``fraudulent``."""
++
++    for tactic in TacticId:
++        scenario = generate_round_scenario(config, tactic=tactic, volume=4, round_number=1)
++        for plan in scenario.population.bot:
++            assert plan.order_value > config.coupon.min_order
++            assert scenario.ground_truth.labels[plan.account.account_id] is Label.FRAUDULENT
++
++
++def test_legit_cohort_does_not_depend_on_the_bot_decision(config: SimulationConfig) -> None:
++    """Mesma seed, mesmos clientes legítimos, seja qual for a tática ou o volume."""
++
++    def legit_signals(tactic: TacticId, volume: int) -> list[Signals]:
++        scenario = generate_round_scenario(config, tactic=tactic, volume=volume, round_number=1)
++        return sorted(
++            (plan.account.signals for plan in scenario.population.legit), key=lambda s: s.cpf
++        )
++
++    assert legit_signals(TacticId.SMS_CPF, 0) == legit_signals(TacticId.MULE, 20)
++
++
++def test_explicit_rng_is_used_when_given(config: SimulationConfig) -> None:
++    """``rng`` explícito substitui o fluxo padrão e é determinístico."""
++
++    def make() -> RoundScenario:
++        return generate_round_scenario(
++            config, tactic=TacticId.SMS_CPF, volume=3, round_number=1, rng=random.Random(99)
++        )
++
++    assert make() == make()
++    assert make() != _scenario(config, bot_count=3)
++
++
++# ---------------------------------------------------------------------------
++# Pagador (P3) e B2
++# ---------------------------------------------------------------------------
++
++
++def test_single_person_pays_for_itself_child_in_family_does_not(config: SimulationConfig) -> None:
++    """Pessoa sozinha: ``payer_id == cpf``; filho em família que divide: não."""
+ 
+     scenario = _scenario(config)
++    profile = scenario.ground_truth.profile_of_person
++    person = scenario.ground_truth.person_of_account
++    plans = scenario.population.legit
++
++    singles = [p for p in plans if profile[person[p.account.account_id]] is CohortProfile.SINGLE]
++    assert singles and all(p.account.signals.payer_id == p.account.signals.cpf for p in singles)
++
++    children = [
++        p for p in plans
++        if profile[person[p.account.account_id]] is CohortProfile.FAMILY
++        and p.account.signals.payer_id != p.account.signals.cpf
++    ]
++    assert children, "esperado ao menos um filho pago pelo responsável"
+ 
+-    bot_devices = [s for plan in scenario.population.bot for s in plan.account.signals if s.startswith("device:")]
+-    bot_addresses = [
+-        s for plan in scenario.population.bot for s in plan.account.signals if s.startswith("address:")
++
++@pytest.mark.parametrize("seed", [1, 7, 42, 2026])
++def test_some_family_member_pays_for_another(write_config, scenarios_path: Path, seed: int) -> None:
++    """Critério de aceite: existe família em que um membro paga a conta de outro."""
++
++    raw = json.loads(scenarios_path.read_text(encoding="utf-8"))
++    raw["seeds"]["master"] = seed
++    seeded, _ = write_config(raw)
++    scenario = generate_round_scenario(seeded, tactic=TacticId.SMS_CPF, volume=0, round_number=1)
++
++    cpfs = {plan.account.signals.cpf for plan in scenario.population.legit}
++    paid_by_other = [
++        plan for plan in scenario.population.legit
++        if plan.account.signals.payer_id != plan.account.signals.cpf
++        and plan.account.signals.payer_id in cpfs
+     ]
++    assert paid_by_other
++
++
++@pytest.mark.parametrize("seed", [1, 7, 42, 2026])
++def test_family_sharing_payer_never_shares_device(
++    write_config, scenarios_path: Path, seed: int
++) -> None:
++    """Quem divide pagador não divide aparelho: separa o FP do pagador do FP da B2."""
++
++    raw = json.loads(scenarios_path.read_text(encoding="utf-8"))
++    raw["seeds"]["master"] = seed
++    raw["rounds"]["legit_customers"] = 100
++    seeded, _ = write_config(raw)
++    scenario = generate_round_scenario(seeded, tactic=TacticId.SMS_CPF, volume=0, round_number=1)
++
++    by_payer: dict[str, list[Signals]] = {}
++    for plan in scenario.population.legit:
++        by_payer.setdefault(plan.account.signals.payer_id, []).append(plan.account.signals)
++    for group in by_payer.values():
++        if len(group) >= 2:
++            devices = [s.device_id for s in group]
++            assert len(devices) == len(set(devices))
++
++
++def test_b2_can_compare_phone_and_cpf_across_accounts(config: SimulationConfig) -> None:
++    """Critério de aceite: telefone e CPF são campos próprios, comparáveis entre contas."""
++
++    scenario = _scenario(config)
++    signals = [plan.account.signals for plan in _all_plans(scenario.population)]
+ 
+-    assert all(TACTIC_SIGNAL in plan.account.signals for plan in scenario.population.bot)
+-    assert len(bot_devices) == len(set(bot_devices)) == len(scenario.population.bot)
+-    assert len(bot_addresses) == len(set(bot_addresses)) == len(scenario.population.bot)
++    phones = [s.phone for s in signals]
++    cpfs = [s.cpf for s in signals]
++    assert len(phones) == len(set(phones))
++    assert len(cpfs) == len(set(cpfs))
+ 
+ 
+ def test_account_ids_do_not_repeat_and_are_neutral(config: SimulationConfig) -> None:
+@@ -423,7 +608,7 @@ def test_profiles_are_ground_truth_only(config: SimulationConfig) -> None:
+ def test_round_population_rejects_duplicate_account_ids() -> None:
+     """População com conta repetida é rejeitada na construção."""
+ 
+-    account = Account(account_id="acc_r01_0001", signals=frozenset({TACTIC_SIGNAL}))
++    account = Account(account_id="acc_r01_0001", signals=_signals())
+ 
+     with pytest.raises(ValueError, match="repetidas"):
+         RoundPopulation(
+@@ -496,20 +681,22 @@ def test_generate_round_scenario_validates_parameters(config: SimulationConfig)
+     """Parâmetros inválidos falham com ValueError nomeando o parâmetro."""
+ 
+     with pytest.raises(ValueError, match="round_number"):
+-        generate_round_scenario(config, 0, bot_count=1, tactic_signal=TACTIC_SIGNAL)
+-    with pytest.raises(ValueError, match="bot_count"):
+-        generate_round_scenario(config, 1, bot_count=-1, tactic_signal=TACTIC_SIGNAL)
+-    with pytest.raises(ValueError, match="tactic_signal"):
+-        generate_round_scenario(config, 1, bot_count=1, tactic_signal="  ")
++        generate_round_scenario(config, tactic=TACTIC, volume=1, round_number=0)
++    with pytest.raises(ValueError, match="volume"):
++        generate_round_scenario(config, tactic=TACTIC, volume=-1, round_number=1)
++    with pytest.raises(ValueError, match="tactic"):
++        generate_round_scenario(config, tactic="sms_cpf", volume=1, round_number=1)  # type: ignore[arg-type]
++    with pytest.raises(ValueError, match="rng"):
++        generate_round_scenario(config, tactic=TACTIC, volume=1, round_number=1, rng=42)  # type: ignore[arg-type]
+     with pytest.raises(ValueError, match="config"):
+-        generate_round_scenario("not_a_config", 1, bot_count=1, tactic_signal=TACTIC_SIGNAL)  # type: ignore[arg-type]
++        generate_round_scenario("not_a_config", tactic=TACTIC, volume=1, round_number=1)  # type: ignore[arg-type]
+ 
+ 
+ def test_empty_cohort_and_zero_bot_volume(write_config) -> None:
+     """Rodada vazia é válida: população e verdade de campo vazias."""
+ 
+     config, _ = write_config(overrides={"rounds": {"legit_customers": 0}})
+-    scenario = generate_round_scenario(config, 1, bot_count=0, tactic_signal=TACTIC_SIGNAL)
++    scenario = generate_round_scenario(config, tactic=TACTIC, volume=0, round_number=1)
+ 
+     assert scenario.population.bot == ()
+     assert scenario.population.legit == ()
+@@ -521,7 +708,7 @@ def test_single_customer_cohort_degenerates_gracefully(write_config) -> None:
+     """Coorte de 1 pessoa: nenhum grupo compartilhado é obrigatório."""
+ 
+     config, _ = write_config(overrides={"rounds": {"legit_customers": 1}})
+-    scenario = generate_round_scenario(config, 1, bot_count=0, tactic_signal=TACTIC_SIGNAL)
++    scenario = generate_round_scenario(config, tactic=TACTIC, volume=0, round_number=1)
+ 
+     assert len(scenario.population.legit) == 1
+     assert scenario.ground_truth.profile_of_person == {
