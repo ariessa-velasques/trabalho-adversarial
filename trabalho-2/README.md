@@ -78,7 +78,7 @@ A suíte roda **offline**, sem rede e sem chave de LLM (modo `rules`). Testes qu
 ## Configuração
 
 `config/scenarios.json` é a única fonte de parâmetros (ADR-005): rodadas (`rounds.min = 3`, `rounds.count = 5`),
-coorte legítima, cupom, custos das táticas (`sms_cpf` R$ 5, `sms_cpf_emulator` R$ 6, `mule` R$ 30), taxas da
+grupo de clientes legítimos, cupom, custos das táticas (`sms_cpf` R$ 5, `sms_cpf_emulator` R$ 6, `mule` R$ 30), taxas da
 verificação (`verification.legit_pass_rate`, `verification.bot_pass_rate`), sementes e modos. Mudar um custo muda a
 trajetória: por exemplo, com o laranja a R$ 15 o bot volta a lucrar depois do vínculo por pagador (análise, seção 5).
 

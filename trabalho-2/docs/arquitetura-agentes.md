@@ -27,7 +27,7 @@ Ordem fixa de cada rodada (o `Workflow` fixa a ordem; os agentes decidem o conte
 
 1. **Bot decide:** chama `get_round_result` (o que aconteceu na rodada anterior) e registra tática e volume com
    `record_decision`.
-2. **Executor joga:** gera as contas do bot pela tática e as da coorte legítima; cada tentativa passa por cadastro →
+2. **Executor joga:** gera as contas do bot pela tática e as do grupo de clientes legítimos; cada tentativa passa por cadastro →
    `decide(attempt, operational_view, policy)` → pedido → resposta pública.
 3. **Analista decide:** chama `get_operational_metrics` e, se um gatilho disparou, muda **uma** alavanca da `Policy` com
    `propose_policy`.
