@@ -2,8 +2,11 @@
 
 ## Status
 
-Aceita — 20/11/2026 — nova. Substitui a ADR-008 e emenda a camada de view da ADR-010. Emendada em 20/11/2026: o
-entrypoint Python é único (`views.app:main`); o `app.py` de conveniência na raiz foi removido.
+**Adiada — 03/12/2026.** O front fica versionado em `src/views/web/` e `docs/prototipo_interface/`, mas sai do caminho
+avaliado: hoje ele lê dados sintéticos fixos, o que no vídeo pode parecer a "sequência roteirizada" que o enunciado
+proíbe, e não pontua nos critérios de agentes e rodadas (plano revisado §9.1; ADR-016). Volta como experimental só se
+for ligado ao `events.jsonl` de uma execução real, num PR separado. Registro original: aceita em 20/11/2026, substitui
+a ADR-008 e emenda a camada de view da ADR-010.
 
 ## Contexto
 

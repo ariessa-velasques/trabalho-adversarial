@@ -4,7 +4,9 @@
 
 Aceita — 20/11/2026 — nova. Complementa a ADR-008 sem substituí-la. Emendada em 20/11/2026: o `app.py` deixou de ser
 Streamlit e o entrypoint da interface passou a ser `views.app:main` (ADR-014); o caminho headless e a fonte de evidência
-não mudam.
+não mudam. **Emendada em 03/12/2026:** com a ADR-014 adiada, o caminho headless é **o** caminho da demonstração; o
+console script `trabalho-2` volta na I-08 apontando para `controllers.cli:main` (o `main.py` fica fora do pacote) e
+aceita `--mode llm|rules`.
 
 ## Contexto
 
