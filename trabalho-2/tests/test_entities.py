@@ -178,6 +178,7 @@ def test_event_types_cover_the_canonical_log() -> None:
         "budget_alert",
         "contestation_opened",
         "contestation_resolved",
+        "round_closed",
         "policy_changed",
         "bot_strategy_changed",
         "bot_cost_recorded",

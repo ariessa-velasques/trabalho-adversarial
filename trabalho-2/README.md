@@ -56,7 +56,7 @@ npm --prefix src/views/web run build
 uv run pytest
 ```
 
-A suíte padrão roda **offline** — 199 testes, sem chamada de rede nem chave de LLM. Testes que usam o LLM externo são
+A suíte padrão roda **offline** — 212 testes, sem chamada de rede nem chave de LLM. Testes que usam o LLM externo são
 marcados com `@pytest.mark.llm` e pulados sem chave no ambiente (ADR-009). Não há linter nem CI configurados: não afirme
 que lint ou CI passam.
 
@@ -112,13 +112,13 @@ ADR-014 (frontend React/TypeScript).
 
 `src/views/web/src/data/source.ts` define a interface `SimulatorSource`. Hoje `createDemoSource(seed)` produz os dados
 sintéticos do cenário de referência. O backend Python começou por `models/` (config, entidades, regras do cupom,
-cenários e checkout); `agents/`, `controllers/` e `evaluation/` ainda são esqueletos das próximas issues. Quando o
-backend expuser a execução por HTTP, um adaptador `createHttpSource(baseUrl)` implementa a mesma interface e as telas
-continuam iguais.
+cenários e checkout); `controllers/rounds.py` e `controllers/execution.py` já executam o protocolo das rodadas com
+fallbacks determinísticos em `agents/`, enquanto `evaluation/` continua esqueleto. Quando o backend expuser a execução
+por HTTP, um adaptador `createHttpSource(baseUrl)` implementa a mesma interface e as telas continuam iguais.
 
-As páginas são passivas: não calculam regra de cupom, orçamento, limite, sondagem ou métrica. Enquanto o backend está
-em esqueleto, `src/views/web/src/data/derive.ts` materializa o cenário sintético (tentativas, eventos e agregados) e
-funciona como stand-in do controller/avaliador. Ao conectar o Python, esse módulo sai do frontend.
+As páginas são passivas: não calculam regra de cupom, orçamento, limite, sondagem ou métrica. Enquanto a UI ainda usa a
+fonte sintética, `src/views/web/src/data/derive.ts` materializa o cenário (tentativas, eventos e agregados) e funciona
+como stand-in do controller/avaliador. Ao conectar o Python por HTTP, esse módulo sai do frontend.
 
 ## Documentação
 

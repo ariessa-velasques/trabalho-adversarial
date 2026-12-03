@@ -15,10 +15,12 @@ Trabalho 1 §6.3) — divergência de nomenclatura registrada conforme AGENTS.md
 
 - ``account_created``        → ``signup_completed`` (cadastro concluído em PE1);
 - ``verification_requested`` → ``verification_requested``;
+- ``verification_completed`` → ``verification_completed``;
 - ``coupon_decided``         → ``coupon_decided``;
 - ``rate_limited``           → ``limit_triggered`` (o resultado público
   permanece ``rate_limited`` no vocabulário fechado de ``Outcome``, ADR-011 §4);
 - ``redemption_completed``   → ``redemption_completed``;
+- ``round_closed``           → ``round_closed`` (fechamento do controller);
 - ``contestation_opened``    → ``contestation_opened``;
 - ``contestation_reviewed``  → ``contestation_resolved``.
 
@@ -41,6 +43,8 @@ __all__ = [
     "order_completed",
     "rate_limited",
     "redemption_completed",
+    "round_closed",
+    "verification_completed",
     "verification_requested",
 ]
 
@@ -56,7 +60,7 @@ def _append(
     event_type: EventType,
     round_number: int,
     occurred_at: float,
-    account_id: str,
+    account_id: str | None,
     payload: dict[str, object],
 ) -> Event:
     """Cria o evento com identidade completa e anexa ao estado (ADR-005 §2)."""
@@ -164,6 +168,37 @@ def verification_requested(
             "attempt_id": attempt.attempt_id,
             "policy_version": decision.policy_version,
             "verification_level": state.policy.verification.value,
+        },
+    )
+
+
+def verification_completed(
+    state: SimulationState,
+    attempt: Attempt,
+    *,
+    passed: bool,
+    occurred_at: float | None = None,
+) -> Event:
+    """Resultado da verificação pedida pelo motor (PE1 → PE2; I-05).
+
+    O executor sorteia o resultado com o RNG do ator e registra aqui. O
+    evento diz apenas se a verificação passou; a decisão pública resultante
+    continua sendo anexada por ``coupon_decided``.
+    """
+
+    _check_state_and_attempt(state, attempt)
+    if not isinstance(passed, bool):
+        raise ValueError("passed: esperado booleano")
+    return _append(
+        state,
+        event_type=EventType.VERIFICATION_COMPLETED,
+        round_number=attempt.round_number,
+        occurred_at=attempt.occurred_at if occurred_at is None else occurred_at,
+        account_id=attempt.account_id,
+        payload={
+            "attempt_id": attempt.attempt_id,
+            "passed": passed,
+            "policy_version": state.policy.version,
         },
     )
 
@@ -318,6 +353,39 @@ def redemption_completed(
             "discount": redemption.discount,
             "commission": commission_cents / 100,
         },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Fechamento da rodada (controller / Workflow)
+# ---------------------------------------------------------------------------
+
+
+def round_closed(
+    state: SimulationState,
+    *,
+    round_number: int,
+    occurred_at: float,
+    payload: dict[str, object],
+) -> Event:
+    """Fecha a rodada com a cadeia ação → resposta → observação → adaptação.
+
+    Evento de escopo da execução (sem conta): o controller grava a decisão
+    do bot, o resultado do checkout, a observação do analista e a adaptação
+    aplicada para a rodada seguinte. ``stable`` e ``stop_reason`` dizem se o
+    ``Loop`` do Agno vai parar por estabilidade ou por atingir o máximo de
+    rodadas.
+    """
+
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    return _append(
+        state,
+        event_type=EventType.ROUND_CLOSED,
+        round_number=round_number,
+        occurred_at=occurred_at,
+        account_id=None,
+        payload=payload,
     )
 
 
