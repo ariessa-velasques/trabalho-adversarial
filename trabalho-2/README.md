@@ -16,9 +16,9 @@ aparelho novo por ≈ R$ 5 (ele ainda lucra ≈ R$ 14 por conta); o que segura �
 pagamento**, porque o emulador multiplica aparelhos, mas não multiplica quem paga
 ([ADR-015](docs/adr/ADR-015-vinculo-por-titular-de-pagamento.md)).
 
-> **Estado em 03/12/2026:** `models/` está na `dev`; o motor (`agents/engine.py`, PR #39) e as métricas
-> (`evaluation/metrics.py`, I-10) têm PR. Os itens marcados com ⏳ dependem do bot (I-04), do analista (I-06), das rodadas (I-07) e da
-> evidência (I-08) e serão confirmados quando esses PRs entrarem na `dev`.
+> **Estado em 03/12/2026:** `models/` e o motor (`agents/engine.py`, PRs #39/#43) estão na `dev`; as métricas
+> (`evaluation/metrics.py`, I-10) têm PR. Os itens marcados com ⏳ dependem do bot (I-04), do analista (I-06), das
+> rodadas (I-07) e da evidência (I-08) e serão confirmados quando esses PRs entrarem na `dev`.
 
 ## Requisitos
 
@@ -132,7 +132,7 @@ Cada parte tem um PR próprio, revisado por outra pessoa antes do merge em `dev`
 |---|---|---|---|
 | Eduardo (`ed-dferreira`) | Base do simulador e rodadas (`Workflow` + `Loop`) | I-01 (#26), I-07 (#32) | [#24](https://github.com/ariessa-velasques/trabalho-adversarial/pull/24), ⏳ |
 | Mirieli (`mirielii`) | Agente bot caçador de cupons | I-04 (#29) | [#37](https://github.com/ariessa-velasques/trabalho-adversarial/pull/37) ⏳ |
-| Maria Eduarda (`mariasanchez0`) | Sinais, projeções e motor antifraude | I-03 (#28), I-05 (#30) | [#38](https://github.com/ariessa-velasques/trabalho-adversarial/pull/38), [#39](https://github.com/ariessa-velasques/trabalho-adversarial/pull/39) |
+| Maria Eduarda (`mariasanchez0`) | Sinais, projeções e motor antifraude | I-03 (#28), I-05 (#30) | [#38](https://github.com/ariessa-velasques/trabalho-adversarial/pull/38), [#39](https://github.com/ariessa-velasques/trabalho-adversarial/pull/39) / [#43](https://github.com/ariessa-velasques/trabalho-adversarial/pull/43) |
 | Vitória (`vitoriapgarcia7`) | Agente analista do motor | I-06 (#31) | ⏳ |
 | Guilherme (`Novato320`) | Evidência, CLI e avaliação dos agentes | I-08 (#33), I-09 (#34) | ⏳ |
 | Ariessa (`ariessa-velasques`) | Decisões (ADR-015/016), métricas e análise, README e roteiro | I-02 (#27), I-10 (#35), I-11 (#36) | ⏳ |
