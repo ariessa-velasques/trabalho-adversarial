@@ -56,7 +56,11 @@ npm --prefix src/views/web run build
 uv run pytest
 ```
 
+<<<<<<< HEAD
 A suíte padrão roda **offline** — 212 testes, sem chamada de rede nem chave de LLM. Testes que usam o LLM externo são
+=======
+A suíte padrão roda **offline** — 226 testes, sem chamada de rede nem chave de LLM. Testes que usam o LLM externo são
+>>>>>>> origin/dev
 marcados com `@pytest.mark.llm` e pulados sem chave no ambiente (ADR-009). Não há linter nem CI configurados: não afirme
 que lint ou CI passam.
 
@@ -112,9 +116,16 @@ ADR-014 (frontend React/TypeScript).
 
 `src/views/web/src/data/source.ts` define a interface `SimulatorSource`. Hoje `createDemoSource(seed)` produz os dados
 sintéticos do cenário de referência. O backend Python começou por `models/` (config, entidades, regras do cupom,
+<<<<<<< HEAD
 cenários e checkout); `controllers/rounds.py` e `controllers/execution.py` já executam o protocolo das rodadas com
 fallbacks determinísticos em `agents/`, enquanto `evaluation/` continua esqueleto. Quando o backend expuser a execução
 por HTTP, um adaptador `createHttpSource(baseUrl)` implementa a mesma interface e as telas continuam iguais.
+=======
+cenários, checkout e projeções) e pelo motor antifraude em `agents/engine.py`; o bot, o analista, `controllers/` e
+`evaluation/` ainda são esqueletos das próximas issues. Quando o
+backend expuser a execução por HTTP, um adaptador `createHttpSource(baseUrl)` implementa a mesma interface e as telas
+continuam iguais.
+>>>>>>> origin/dev
 
 As páginas são passivas: não calculam regra de cupom, orçamento, limite, sondagem ou métrica. Enquanto a UI ainda usa a
 fonte sintética, `src/views/web/src/data/derive.ts` materializa o cenário (tentativas, eventos e agregados) e funciona

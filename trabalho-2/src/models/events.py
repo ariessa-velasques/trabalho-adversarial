@@ -15,7 +15,11 @@ Trabalho 1 §6.3) — divergência de nomenclatura registrada conforme AGENTS.md
 
 - ``account_created``        → ``signup_completed`` (cadastro concluído em PE1);
 - ``verification_requested`` → ``verification_requested``;
+<<<<<<< HEAD
 - ``verification_completed`` → ``verification_completed``;
+=======
+- ``verification_completed`` → ``verification_completed`` (passou ou não);
+>>>>>>> origin/dev
 - ``coupon_decided``         → ``coupon_decided``;
 - ``rate_limited``           → ``limit_triggered`` (o resultado público
   permanece ``rate_limited`` no vocabulário fechado de ``Outcome``, ADR-011 §4);
@@ -43,7 +47,10 @@ __all__ = [
     "order_completed",
     "rate_limited",
     "redemption_completed",
+<<<<<<< HEAD
     "round_closed",
+=======
+>>>>>>> origin/dev
     "verification_completed",
     "verification_requested",
 ]
@@ -177,6 +184,7 @@ def verification_completed(
     attempt: Attempt,
     *,
     passed: bool,
+<<<<<<< HEAD
     occurred_at: float | None = None,
 ) -> Event:
     """Resultado da verificação pedida pelo motor (PE1 → PE2; I-05).
@@ -184,6 +192,14 @@ def verification_completed(
     O executor sorteia o resultado com o RNG do ator e registra aqui. O
     evento diz apenas se a verificação passou; a decisão pública resultante
     continua sendo anexada por ``coupon_decided``.
+=======
+    occurred_at: float,
+) -> Event:
+    """Resultado da verificação pedida pelo motor: passou ou não (I-05).
+
+    O sorteio é do lado do cliente (executor, com o RNG do ator); o evento só
+    registra o resultado. ``occurred_at`` é o instante simulado da conclusão.
+>>>>>>> origin/dev
     """
 
     _check_state_and_attempt(state, attempt)
@@ -193,6 +209,7 @@ def verification_completed(
         state,
         event_type=EventType.VERIFICATION_COMPLETED,
         round_number=attempt.round_number,
+<<<<<<< HEAD
         occurred_at=attempt.occurred_at if occurred_at is None else occurred_at,
         account_id=attempt.account_id,
         payload={
@@ -200,6 +217,11 @@ def verification_completed(
             "passed": passed,
             "policy_version": state.policy.version,
         },
+=======
+        occurred_at=occurred_at,
+        account_id=attempt.account_id,
+        payload={"attempt_id": attempt.attempt_id, "passed": passed},
+>>>>>>> origin/dev
     )
 
 
