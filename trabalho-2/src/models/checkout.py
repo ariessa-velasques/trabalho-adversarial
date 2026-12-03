@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from models.config import SimulationConfig
-from models.entities import Account, Attempt, Decision, Order, Redemption, SimulationState
+from models.entities import Account, Attempt, Decision, Order, Policy, Redemption, SimulationState
 from models.enums import EventType, Outcome
 from models.events import (
     account_created,
@@ -50,8 +50,10 @@ from models.events import (
     order_completed,
     rate_limited,
     redemption_completed,
+    verification_completed,
     verification_requested,
 )
+from models.observations import OperationalView, build_operational_view
 from models.rules.coupon import (
     CouponRule,
     budget_allows,
@@ -59,12 +61,31 @@ from models.rules.coupon import (
     reais_to_cents,
 )
 
-__all__ = ["Checkout", "DecisionEngine", "GENERIC_UNAVAILABLE_MESSAGE"]
+__all__ = [
+    "Checkout",
+    "DecisionEngine",
+    "GENERIC_UNAVAILABLE_MESSAGE",
+    "VERIFIED_PUBLIC_MESSAGE",
+    "device_window_key",
+]
 
 
 #: Resposta pública quando a conclusão é bloqueada por orçamento esgotado:
 #: genérica de propósito — não revela a regra interna (AGENTS.md §6).
 GENERIC_UNAVAILABLE_MESSAGE = "Cupom temporariamente indisponível. Tente novamente mais tarde."
+
+#: Resposta pública quando o cliente passa na verificação pedida pelo motor.
+VERIFIED_PUBLIC_MESSAGE = "Dados confirmados. Cupom aplicado."
+
+
+def device_window_key(device_id: str) -> str:
+    """Chave da janela de limite de um aparelho em ``limit_windows``.
+
+    O checkout grava a janela depois de cada decisão; o motor só a lê pela
+    ``OperationalView`` (I-05).
+    """
+
+    return f"device_id:{device_id}"
 
 
 # ---------------------------------------------------------------------------
@@ -73,20 +94,20 @@ GENERIC_UNAVAILABLE_MESSAGE = "Cupom temporariamente indisponível. Tente novame
 
 
 class DecisionEngine(Protocol):
-    """Interface pela qual o checkout delega a decisão (ADR-011 §2.3).
+    """Interface pela qual o checkout delega a decisão (ADR-011 §2.3; I-05).
 
-    O motor recebe a tentativa (sinais apresentados, ADR-011 §5) e o estado
-    operacional (contas, histórico, janelas de limite, política vigente,
-    orçamento) e devolve uma ``Decision`` imutável. Ele não escreve contas,
-    orçamento nem eventos: só o checkout aplica a decisão — o motor pode
-    apenas manter suas próprias janelas de limite em ``state.limit_windows``
-    (controles da AM3).
+    O motor recebe a tentativa (sinais apresentados, ADR-011 §5), a
+    ``OperationalView`` (histórico de sinais, janelas de limite, decisões e
+    agregados — sem rótulos, tática nem custo do bot) e a política vigente, e
+    devolve uma ``Decision`` imutável. Ele nunca recebe o ``SimulationState``
+    inteiro (ADR-006) e não escreve nada: contas, orçamento, eventos e
+    janelas de limite são gravados pelo checkout.
 
     A implementação vive em ``agents/engine.py`` e satisfaz este protocolo
     estruturalmente, sem que este módulo importe ``agents/`` (ADR-006).
     """
 
-    def decide(self, attempt: Attempt, state: SimulationState) -> Decision:
+    def decide(self, attempt: Attempt, view: OperationalView, policy: Policy) -> Decision:
         """Decide aceitar, recusar, pedir verificação ou limitar a tentativa."""
         ...
 
@@ -119,7 +140,7 @@ class Checkout:
         if not isinstance(self.config, SimulationConfig):
             raise ValueError(f"config: esperado SimulationConfig, obtido {type(self.config).__name__}")
         if not callable(getattr(self.engine, "decide", None)):
-            raise ValueError("engine: esperado motor com decide(attempt, state) (DecisionEngine)")
+            raise ValueError("engine: esperado motor com decide(attempt, view, policy) (DecisionEngine)")
         self.rule = CouponRule.from_config(self.config.coupon)
 
     # -- PE1: cadastro ------------------------------------------------------
@@ -168,7 +189,8 @@ class Checkout:
         # histórico antes da decisão, para o motor e as projeções a verem.
         if not self.state.has_attempt(attempt.attempt_id):
             self.state.record_attempt(attempt)
-        decision = self.engine.decide(attempt, self.state)
+        view = build_operational_view(self.state)
+        decision = self.engine.decide(attempt, view, self.state.policy)
         if not isinstance(decision, Decision):
             raise ValueError(
                 f"engine: esperado Decision de models/entities.py, obtido {type(decision).__name__}"
@@ -179,12 +201,69 @@ class Checkout:
                 f"{attempt.attempt_id!r}"
             )
         self.state.record_decision(decision)
+        # Janela de limite por aparelho: gravada pelo checkout depois da
+        # decisão (o motor só lê), para a próxima tentativa do mesmo aparelho.
+        key = device_window_key(attempt.signals.device_id)
+        self.state.limit_windows[key] = (
+            *self.state.limit_windows.get(key, ()),
+            attempt.occurred_at,
+        )
         coupon_decided(self.state, attempt, decision)
         if decision.outcome is Outcome.VERIFICATION_REQUIRED:
             verification_requested(self.state, attempt, decision)
         elif decision.outcome is Outcome.RATE_LIMITED:
             rate_limited(self.state, attempt)
         return decision
+
+    # -- verificação pedida pelo motor ---------------------------------------
+
+    def complete_verification(
+        self,
+        attempt: Attempt,
+        decision: Decision,
+        *,
+        passed: bool,
+        occurred_at: float,
+    ) -> Decision:
+        """Aplica o resultado da verificação pedida pelo motor (I-05).
+
+        ``verification_required`` deixa de ser recusa: o cliente tenta se
+        verificar e o executor sorteia o resultado com o RNG do ator
+        (``agents.engine.draw_verification``, com ``verification.legit_pass_rate``
+        para o legítimo e ``verification.bot_pass_rate`` para o bot sem
+        laranja). Anexa ``verification_completed``; se passou, registra uma
+        nova decisão ``accepted`` (a que vale para ``complete_order``); se não
+        passou, a verificação pedida continua sendo a resposta.
+        """
+
+        if not isinstance(attempt, Attempt):
+            raise ValueError(f"attempt: esperado Attempt, obtido {type(attempt).__name__}")
+        if not isinstance(decision, Decision):
+            raise ValueError(f"decision: esperado Decision, obtido {type(decision).__name__}")
+        if decision.attempt_id != attempt.attempt_id:
+            raise ValueError(
+                f"decision {decision.attempt_id!r}: diverge da tentativa {attempt.attempt_id!r}"
+            )
+        if decision.outcome is not Outcome.VERIFICATION_REQUIRED:
+            raise ValueError(
+                "decision: complete_verification exige outcome 'verification_required', "
+                f"obtido {decision.outcome.value!r}"
+            )
+        _require_instant(occurred_at)
+        verification_completed(self.state, attempt, passed=passed, occurred_at=occurred_at)
+        if not passed:
+            return decision
+        approved = self.state.record_decision(
+            Decision(
+                attempt_id=attempt.attempt_id,
+                outcome=Outcome.ACCEPTED,
+                public_message=VERIFIED_PUBLIC_MESSAGE,
+                internal_reason=f"{decision.internal_reason}:passed",
+                policy_version=decision.policy_version,
+            )
+        )
+        coupon_decided(self.state, attempt, approved)
+        return approved
 
     # -- PE2: conclusão do pedido -------------------------------------------
 
