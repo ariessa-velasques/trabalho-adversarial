@@ -200,14 +200,19 @@ class Checkout:
                 f"decision {decision.attempt_id!r}: diverge da tentativa "
                 f"{attempt.attempt_id!r}"
             )
+        first_decision = not any(
+            earlier.attempt_id == attempt.attempt_id for earlier in self.state.decisions
+        )
         self.state.record_decision(decision)
         # Janela de limite por aparelho: gravada pelo checkout depois da
-        # decisão (o motor só lê), para a próxima tentativa do mesmo aparelho.
-        key = device_window_key(attempt.signals.device_id)
-        self.state.limit_windows[key] = (
-            *self.state.limit_windows.get(key, ()),
-            attempt.occurred_at,
-        )
+        # decisão (o motor só lê), uma vez por tentativa — redecidir a mesma
+        # tentativa não conta duas vezes no limite.
+        if first_decision:
+            key = device_window_key(attempt.signals.device_id)
+            self.state.limit_windows[key] = (
+                *self.state.limit_windows.get(key, ()),
+                attempt.occurred_at,
+            )
         coupon_decided(self.state, attempt, decision)
         if decision.outcome is Outcome.VERIFICATION_REQUIRED:
             verification_requested(self.state, attempt, decision)
@@ -250,6 +255,14 @@ class Checkout:
                 f"obtido {decision.outcome.value!r}"
             )
         _require_instant(occurred_at)
+        if any(
+            event.event_type is EventType.VERIFICATION_COMPLETED
+            and event.payload.get("attempt_id") == attempt.attempt_id
+            for event in self.state.events
+        ):
+            raise ValueError(
+                f"attempt {attempt.attempt_id!r}: verificação já concluída (uma vez por tentativa)"
+            )
         verification_completed(self.state, attempt, passed=passed, occurred_at=occurred_at)
         if not passed:
             return decision
