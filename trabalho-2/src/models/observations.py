@@ -69,7 +69,7 @@ class Aggregates:
     attempts: int
     redemptions: int
     verifications_requested: int
-    verifications_completed: int
+    verifications_approved: int
     budget_consumed: float
     conversion: float
 
@@ -211,7 +211,11 @@ def _aggregates(state: SimulationState) -> Aggregates:
         attempts=len(state.attempts),
         redemptions=event_counts.get(EventType.REDEMPTION_COMPLETED, 0),
         verifications_requested=event_counts.get(EventType.VERIFICATION_REQUESTED, 0),
-        verifications_completed=event_counts.get(EventType.VERIFICATION_COMPLETED, 0),
+        verifications_approved=sum(
+            1
+            for event in state.events
+            if event.event_type is EventType.VERIFICATION_COMPLETED and event.payload.get("passed")
+        ),
         budget_consumed=state.budget_consumed,
         conversion=completed / accounts if accounts else 0.0,
     )

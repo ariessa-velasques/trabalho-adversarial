@@ -7,6 +7,25 @@ sequência estritamente crescente (ADR-007); o ``payload`` é opaco e
 imutável, e as projeções decidem, por whitelist, o que expor a bot, motor e
 revisão (ADR-006 §1–§2). Por isso o motivo interno da ``Decision`` nunca
 entra no log — só o resultado público (ADR-006 §5).
+
+Mapeamento dos nomes desta etapa para o vocabulário canônico de
+``models.enums.EventType`` (fixado por ``tests/test_entities.py`` e pelo
+Trabalho 1 §6.3) — divergência de nomenclatura registrada conforme AGENTS.md
+§2; os valores do enum não mudam:
+
+- ``account_created``        → ``signup_completed`` (cadastro concluído em PE1);
+- ``verification_requested`` → ``verification_requested``;
+- ``verification_completed`` → ``verification_completed`` (passou ou não);
+- ``coupon_decided``         → ``coupon_decided``;
+- ``rate_limited``           → ``limit_triggered`` (o resultado público
+  permanece ``rate_limited`` no vocabulário fechado de ``Outcome``, ADR-011 §4);
+- ``redemption_completed``   → ``redemption_completed``;
+- ``contestation_opened``    → ``contestation_opened``;
+- ``contestation_reviewed``  → ``contestation_resolved``.
+
+A aritmética monetária do payload é feita em centavos e exposta em reais
+(ordenada a dois), exatamente como a UI consome; nada é debitado ou
+creditado aqui — os eventos apenas registram o que o checkout já aplicou.
 """
 
 from __future__ import annotations
@@ -137,7 +156,11 @@ def verification_completed(
     passed: bool,
     occurred_at: float,
 ) -> Event:
-    """Resultado da verificação pedida pelo motor: passou ou não (I-05)."""
+    """Resultado da verificação pedida pelo motor: passou ou não (I-05).
+
+    O sorteio é do lado do cliente (executor, com o RNG do ator); o evento só
+    registra o resultado. ``occurred_at`` é o instante simulado da conclusão.
+    """
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(passed, bool):

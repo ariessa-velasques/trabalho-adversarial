@@ -34,6 +34,7 @@ from models.enums import (
     Outcome,
 )
 from models.events import contestation_opened, contestation_reviewed
+from models.observations import OperationalView, build_operational_view
 from models.rules.coupon import reais_to_cents
 
 CHECKOUT_SOURCE = Path(__file__).resolve().parents[1] / "src" / "models" / "checkout.py"
@@ -62,16 +63,16 @@ class ScriptedEngine:
         self.message = message
         self.reason = reason
         self.decision_attempt_id = decision_attempt_id
-        self.calls: list[tuple[Attempt, SimulationState]] = []
+        self.calls: list[tuple[Attempt, OperationalView, Policy]] = []
 
-    def decide(self, attempt: Attempt, state: SimulationState) -> Decision:
-        self.calls.append((attempt, state))
+    def decide(self, attempt: Attempt, view: OperationalView, policy: Policy) -> Decision:
+        self.calls.append((attempt, view, policy))
         return Decision(
             attempt_id=self.decision_attempt_id or attempt.attempt_id,
             outcome=self.outcome,
             public_message=self.message,
             internal_reason=self.reason,
-            policy_version=state.policy.version,
+            policy_version=policy.version,
         )
 
 
@@ -177,7 +178,12 @@ def test_decide_delegates_to_the_engine_by_interface(config: SimulationConfig) -
     checkout.register_attempt(attempt)
     decision = checkout.decide(attempt)
 
-    assert engine.calls == [(attempt, checkout.state)]
+    [(called_attempt, view, policy)] = engine.calls
+    assert called_attempt == attempt
+    assert isinstance(view, OperationalView)  # nunca o SimulationState inteiro
+    assert not isinstance(view, SimulationState)
+    assert policy is checkout.state.policy
+    assert view.attempts == (attempt,)
     assert decision.attempt_id == "att_001"
     assert decision.policy_version == "pol_v1"
 
@@ -189,7 +195,9 @@ def test_registration_is_required_before_decision_and_completion(
 
     checkout = _checkout(config)
     attempt = _attempt()
-    decision = ScriptedEngine().decide(attempt, checkout.state)
+    decision = ScriptedEngine().decide(
+        attempt, build_operational_view(checkout.state), checkout.state.policy
+    )
 
     with pytest.raises(ValueError, match="cadastro"):
         checkout.decide(attempt)
@@ -218,7 +226,9 @@ def test_decision_must_match_the_attempt(config: SimulationConfig) -> None:
 
     completing = _checkout(config, mismatched_engine)
     completing.register_attempt(_attempt())
-    mismatched = mismatched_engine.decide(_attempt(), completing.state)
+    mismatched = mismatched_engine.decide(
+        _attempt(), build_operational_view(completing.state), completing.state.policy
+    )
     with pytest.raises(ValueError, match="diverge"):
         completing.complete_order(_order(), _attempt(), mismatched, occurred_at=1.0)
 
