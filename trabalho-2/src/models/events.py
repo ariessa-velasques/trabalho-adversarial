@@ -31,7 +31,7 @@ creditado aqui — os eventos apenas registram o que o checkout já aplicou.
 from __future__ import annotations
 
 from models.entities import Attempt, Decision, Event, Order, Redemption, SimulationState
-from models.enums import ContestationStatus, EventType, Outcome
+from models.enums import ContestationStatus, EventType, Outcome, TacticId
 
 __all__ = [
     "account_created",
@@ -39,17 +39,14 @@ __all__ = [
     "coupon_decided",
     "contestation_opened",
     "contestation_reviewed",
+    "guardrail_blocked",
     "order_completed",
     "rate_limited",
     "redemption_completed",
+    "tactic_chosen",
     "verification_completed",
     "verification_requested",
 ]
-
-
-# ---------------------------------------------------------------------------
-# Anexação ao log append-only (única porta de escrita de eventos)
-# ---------------------------------------------------------------------------
 
 
 def _append(
@@ -84,17 +81,8 @@ def _check_state_and_attempt(state: SimulationState, attempt: Attempt) -> None:
         raise ValueError(f"attempt: esperado Attempt, obtido {type(attempt).__name__}")
 
 
-# ---------------------------------------------------------------------------
-# PE1: cadastro
-# ---------------------------------------------------------------------------
-
-
 def account_created(state: SimulationState, attempt: Attempt) -> Event:
-    """Cadastro concluído (PE1): conta registrada com os sinais apresentados.
-
-    Os sinais saem na ordem canônica de ``SIGNAL_KINDS`` para o log ser
-    determinístico (ADR-007 §6).
-    """
+    """Cadastro concluído (PE1): conta registrada com os sinais apresentados."""
 
     _check_state_and_attempt(state, attempt)
     return _append(
@@ -107,21 +95,12 @@ def account_created(state: SimulationState, attempt: Attempt) -> Event:
     )
 
 
-# ---------------------------------------------------------------------------
-# Decisão do motor sobre a tentativa
-# ---------------------------------------------------------------------------
-
-
 def coupon_decided(
     state: SimulationState,
     attempt: Attempt,
     decision: Decision,
 ) -> Event:
-    """Decisão do motor sobre o cupom da tentativa (resultado público).
-
-    O motivo interno da ``Decision`` fica de fora do log: as projeções
-    expõem só ``outcome`` e ``public_message`` (ADR-006 §5).
-    """
+    """Decisão do motor sobre o cupom da tentativa (resultado público)."""
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(decision, Decision):
@@ -197,11 +176,7 @@ def verification_completed(
 
 
 def rate_limited(state: SimulationState, attempt: Attempt) -> Event:
-    """Tentativa bloqueada por limite (evento ``limit_triggered``).
-
-    O resultado público permanece ``rate_limited`` no vocabulário fechado
-    (ADR-011 §4); os detalhes do limite pertencem à política vigente.
-    """
+    """Tentativa bloqueada por limite (evento ``limit_triggered``)."""
 
     _check_state_and_attempt(state, attempt)
     return _append(
@@ -222,11 +197,7 @@ def budget_alert(
     remaining_cents: int,
     requested_discount_cents: int,
 ) -> Event:
-    """Orçamento de aquisição insuficiente para concluir o pedido (PE2).
-
-    Evento operacional do motor: expõe o reste e o desconto pedidos — o bot
-    nunca o recebe (ADR-006 §1). Valores em centavos, exatos.
-    """
+    """Orçamento de aquisição insuficiente para concluir o pedido (PE2)."""
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(order, Order):
@@ -251,11 +222,6 @@ def budget_alert(
     )
 
 
-# ---------------------------------------------------------------------------
-# PE2: conclusão do pedido e resgate
-# ---------------------------------------------------------------------------
-
-
 def order_completed(
     state: SimulationState,
     attempt: Attempt,
@@ -263,14 +229,7 @@ def order_completed(
     *,
     occurred_at: float,
 ) -> Event:
-    """Pedido concluído sem resgate do cupom (PE2).
-
-    Registra a primeira compra de valor até o mínimo do cupom: o pedido é
-    concluído **sem desconto** e a conta perde a elegibilidade para sempre —
-    o cupom vale só para a primeira compra (decisão do grupo, plano revisado
-    §11). Nada é debitado do orçamento e não há ``redemption_completed``;
-    este evento é o registro auditável da conclusão.
-    """
+    """Pedido concluído sem resgate do cupom (PE2)."""
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(order, Order):
@@ -304,13 +263,7 @@ def redemption_completed(
     commission_cents: int,
     occurred_at: float | None = None,
 ) -> Event:
-    """Resgate concluído: desconto debitado e comissão creditada no mesmo evento.
-
-    ``commission_cents`` é a comissão da plataforma sobre o pedido (fração
-    configurada em ``config.coupon.commission_rate``), calculada e debitada
-    pelo checkout — aqui ela só é registrada, uma única vez, no mesmo evento
-    do resgate (AGENTS.md §6).
-    """
+    """Resgate concluído: desconto debitado e comissão creditada no mesmo evento."""
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(order, Order):
@@ -349,11 +302,6 @@ def redemption_completed(
     )
 
 
-# ---------------------------------------------------------------------------
-# Canal de contestação da AM3
-# ---------------------------------------------------------------------------
-
-
 def contestation_opened(
     state: SimulationState,
     attempt: Attempt,
@@ -383,11 +331,7 @@ def contestation_reviewed(
     attempt: Attempt,
     status: ContestationStatus,
 ) -> Event:
-    """Revisão da contestação concluída (evento ``contestation_resolved``).
-
-    Reverter não é aprovar automaticamente: o checkout reavalia primeira
-    compra, valor e orçamento em uma decisão nova (Trabalho 1 §6.2).
-    """
+    """Revisão da contestação concluída (evento ``contestation_resolved``)."""
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(status, ContestationStatus):
@@ -404,5 +348,71 @@ def contestation_reviewed(
             "attempt_id": attempt.attempt_id,
             "status": status.value,
             "policy_version": state.policy.version,
+        },
+    )
+
+
+def tactic_chosen(
+    state: SimulationState,
+    *,
+    tactic: TacticId | str,
+    volume: int,
+    observation_used: str,
+    rationale: str = "",
+    round_number: int | None = None,
+    occurred_at: float = 0.0,
+    account_id: str = "bot",
+) -> Event:
+    """Registra a escolha de tática e volume do bot na rodada (sem relógio)."""
+
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    tactic_value = tactic.value if isinstance(tactic, TacticId) else str(tactic)
+    target_round = state.current_round if round_number is None else round_number
+    return _append(
+        state,
+        event_type=EventType.TACTIC_CHOSEN,
+        round_number=target_round,
+        occurred_at=occurred_at,
+        account_id=account_id,
+        payload={
+            "tactic": tactic_value,
+            "volume": int(volume),
+            "observation_used": observation_used,
+            "rationale": rationale,
+        },
+    )
+
+
+def guardrail_blocked(
+    state: SimulationState,
+    *,
+    reason: str,
+    tactic: TacticId | str | None = None,
+    requested_spend: float | None = None,
+    budget_limit: float | None = None,
+    round_number: int | None = None,
+    occurred_at: float = 0.0,
+    account_id: str = "bot",
+) -> Event:
+    """Registra bloqueio de decisão do bot pelo guardrail (sem relógio)."""
+
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    tactic_value = (
+        tactic.value if isinstance(tactic, TacticId) else (str(tactic) if tactic is not None else None)
+    )
+    target_round = state.current_round if round_number is None else round_number
+    return _append(
+        state,
+        event_type=EventType.GUARDRAIL_BLOCKED,
+        round_number=target_round,
+        occurred_at=occurred_at,
+        account_id=account_id,
+        payload={
+            "reason": reason,
+            "tactic": tactic_value,
+            "requested_spend": requested_spend,
+            "budget_limit": budget_limit,
         },
     )
