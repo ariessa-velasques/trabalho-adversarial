@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 DEFAULT_ANTHROPIC_MODEL_ID = "claude-haiku-4-5"
-DEFAULT_GROQ_MODEL_ID = "llama-3.3-70b-versatile"
+DEFAULT_GROQ_MODEL_ID = "openai/gpt-oss-120b"
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ def get_model(
 ):
     cfg = _read_llm_config(llm_config)
 
-    provider = str(cfg.get("provider") or "").strip().lower()
+    provider = str(cfg.get("provider") or os.getenv("LLM_PROVIDER") or "").strip().lower()
     configured_model_id = (
         cfg.get("model_id")
         or cfg.get("id")
@@ -58,24 +58,22 @@ def get_model(
         or DEFAULT_GROQ_MODEL_ID
     )
 
-    if provider == "anthropic" or (not provider and os.getenv("ANTHROPIC_API_KEY")):
-        if os.getenv("ANTHROPIC_API_KEY"):
-            from agno.models.anthropic import Claude
-
-            return Claude(id=str(anthropic_model_id), thinking={"type": "disabled"})
-
-    if provider == "groq" or (not provider and os.getenv("GROQ_API_KEY")):
-        if os.getenv("GROQ_API_KEY"):
-            from agno.models.groq import Groq
-
-            return Groq(id=str(groq_model_id))
-
-    if os.getenv("ANTHROPIC_API_KEY"):
+    if provider == "anthropic" and os.getenv("ANTHROPIC_API_KEY"):
         from agno.models.anthropic import Claude
 
         return Claude(id=str(anthropic_model_id), thinking={"type": "disabled"})
 
-    if os.getenv("GROQ_API_KEY"):
+    if provider == "groq" and os.getenv("GROQ_API_KEY"):
+        from agno.models.groq import Groq
+
+        return Groq(id=str(groq_model_id))
+
+    if not provider and os.getenv("ANTHROPIC_API_KEY"):
+        from agno.models.anthropic import Claude
+
+        return Claude(id=str(anthropic_model_id), thinking={"type": "disabled"})
+
+    if not provider and os.getenv("GROQ_API_KEY"):
         from agno.models.groq import Groq
 
         return Groq(id=str(groq_model_id))

@@ -10,15 +10,16 @@ from agno.db.sqlite import SqliteDb
 from agno.guardrails import PIIDetectionGuardrail
 
 from agents.agno_adapter import RuleBasedFallbackModel, get_model
-from agents.guardrails import _build_bot_event, enforce_bot_decision
+from agents.guardrails import enforce_bot_decision
 from agents.tactics import (
     BotDecisionPayload,
     LastRoundSummary,
     TacticSpec,
     choose_fallback_decision,
+    summarize_public_view_for_tool,
 )
-from models.entities import Event
-from models.enums import EventType
+from models.entities import Event, SimulationState
+from models.events import tactic_chosen
 
 
 def _serialize_public_view(public_view: Any) -> dict[str, Any]:
@@ -56,40 +57,53 @@ def build_bot_agent(
     db_file: str | None = None,
     session_id: str = "session-default",
     tool_call_limit: int = 6,
+    llm_config: Any = None,
+    simulation_state: SimulationState | None = None,
     on_event: Callable[[Event], None] | None = None,
     on_tactic_chosen: Callable[[Event], None] | None = None,
     on_guardrail_blocked: Callable[[Event], None] | None = None,
     model: Any | None = None,
 ) -> tuple[Agent, dict[str, BotDecisionPayload]]:
-    resolved_model = model if model is not None else get_model(allow_rule_fallback=True)
+    resolved_model = (
+        model
+        if model is not None
+        else get_model(allow_rule_fallback=True, llm_config=llm_config)
+    )
     catalog_map = {spec.tactic_id: spec for spec in catalog}
     state: dict[str, BotDecisionPayload] = {}
     resolved_db_file = _resolve_bot_db_file(run_id=run_id, db_file=db_file)
-    event_seq = 0
+    effective_run_id = (
+        simulation_state.run_id if simulation_state is not None else run_id
+    )
+    effective_round = (
+        simulation_state.current_round
+        if simulation_state is not None and round_number == 1
+        else round_number
+    )
 
-    def _next_seq() -> int:
-        nonlocal event_seq
-        event_seq += 1
-        return event_seq
-
-    def _emit_event(event_type: EventType, payload: dict[str, Any]) -> None:
-        event = _build_bot_event(
-            event_type=event_type,
-            run_id=run_id,
-            round_number=round_number,
-            payload=payload,
-            sequence=_next_seq(),
-        )
+    def _dispatch_event(event: Event, *, is_guardrail: bool) -> None:
         if on_event:
             on_event(event)
-        if event_type == EventType.TACTIC_CHOSEN and on_tactic_chosen:
-            on_tactic_chosen(event)
-        elif event_type == EventType.GUARDRAIL_BLOCKED and on_guardrail_blocked:
+        if is_guardrail and on_guardrail_blocked:
             on_guardrail_blocked(event)
+        elif not is_guardrail and on_tactic_chosen:
+            on_tactic_chosen(event)
 
     def get_round_result() -> dict[str, Any]:
-        """Retorna a PublicView da rodada anterior."""
-        return _serialize_public_view(public_view_provider())
+        """Retorna a PublicView com resumo da última rodada e custo por aprovada calculado."""
+        raw_view = public_view_provider()
+        summary_data = summarize_public_view_for_tool(
+            raw_view,
+            round_number=effective_round - 1 if effective_round > 1 else None,
+            max_cost_per_approval=max_cost_per_approval,
+            coupon_discount=coupon_discount,
+        )
+        serialized = _serialize_public_view(raw_view)
+        return {
+            **serialized,
+            **summary_data,
+            "public_view": serialized,
+        }
 
     def record_decision(
         tactic: str,
@@ -102,10 +116,7 @@ def build_bot_agent(
         unit_cost = float(spec.unit_cost) if spec is not None else 0.0
 
         def _handle_guardrail_block(event: Event) -> None:
-            if on_event:
-                on_event(event)
-            if on_guardrail_blocked:
-                on_guardrail_blocked(event)
+            _dispatch_event(event, is_guardrail=True)
 
         enforce_bot_decision(
             tactic=tactic,
@@ -113,8 +124,9 @@ def build_bot_agent(
             unit_cost=unit_cost,
             allowed_tactics=catalog_map.keys(),
             attack_budget_remaining=attack_budget_remaining,
-            run_id=run_id,
-            round_number=round_number,
+            run_id=effective_run_id,
+            round_number=effective_round,
+            simulation_state=simulation_state,
             on_block=_handle_guardrail_block,
         )
 
@@ -126,16 +138,16 @@ def build_bot_agent(
         )
         state["last_decision"] = payload
 
-        _emit_event(
-            EventType.TACTIC_CHOSEN,
-            {
-                "tactic": tactic,
-                "volume": volume,
-                "unit_cost": unit_cost,
-                "rationale": rationale,
-                "observation_used": observation_used,
-            },
-        )
+        if simulation_state is not None:
+            event = tactic_chosen(
+                simulation_state,
+                tactic=tactic,
+                volume=volume,
+                observation_used=observation_used,
+                rationale=rationale,
+                round_number=effective_round,
+            )
+            _dispatch_event(event, is_guardrail=False)
 
         return {
             "status": "recorded",
@@ -189,6 +201,8 @@ def decide_bot_round(
     attack_budget_remaining: float,
     coupon_discount: float,
     max_volume: int,
+    simulation_state: SimulationState | None = None,
+    on_tactic_chosen: Callable[[Event], None] | None = None,
     prompt_message: str | None = None,
 ) -> BotDecisionPayload:
     if isinstance(agent.model, RuleBasedFallbackModel):
@@ -203,6 +217,17 @@ def decide_bot_round(
             max_volume=max_volume,
         )
         state["last_decision"] = decision
+        if simulation_state is not None:
+            event = tactic_chosen(
+                simulation_state,
+                tactic=decision.tactic,
+                volume=decision.volume,
+                observation_used=decision.observation_used,
+                rationale=decision.rationale,
+                round_number=round_number,
+            )
+            if on_tactic_chosen:
+                on_tactic_chosen(event)
         return decision
 
     msg = prompt_message or (

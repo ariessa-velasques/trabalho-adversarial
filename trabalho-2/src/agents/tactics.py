@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -46,6 +47,22 @@ def _tactic_to_str(value: Any) -> str:
     if isinstance(value, TacticId):
         return value.value
     return str(value) if value is not None else ""
+
+
+def _signal_matches_avoided(signal: str, avoided: str) -> bool:
+    sig_norm = signal.strip().lower()
+    avoid_norm = avoided.strip().lower()
+    if not sig_norm or not avoid_norm:
+        return False
+    if sig_norm == avoid_norm:
+        return True
+    tokens = set(re.findall(r"[a-z0-9_]+", sig_norm))
+    if avoid_norm in tokens:
+        return True
+    avoid_parts = [p for p in re.split(r"[_\s-]+", avoid_norm) if p]
+    if len(avoid_parts) > 1 and set(avoid_parts).issubset(tokens):
+        return True
+    return False
 
 
 def build_last_round_summary_from_public_view(
@@ -142,6 +159,51 @@ def compute_last_round_cost_per_approval(spent: float, approvals: int) -> float:
     return spent / approvals
 
 
+def summarize_public_view_for_tool(
+    public_view: Any,
+    *,
+    round_number: int | None = None,
+    max_cost_per_approval: float = 0.0,
+    coupon_discount: float = 0.0,
+) -> dict[str, Any]:
+    """Extrai o resumo da última rodada da PublicView e calcula o custo por aprovada em código."""
+    summary = build_last_round_summary_from_public_view(
+        public_view, round_number=round_number
+    )
+    if summary is None:
+        return {
+            "has_previous_round": False,
+            "last_round": None,
+            "cost_per_approval": None,
+            "is_cost_per_approval_infinite": False,
+            "within_max_cost": None,
+            "below_coupon_discount": None,
+            "attack_budget_left": _get_field(public_view, "attack_budget_left"),
+        }
+
+    cost_per_approval = compute_last_round_cost_per_approval(
+        summary.spent, summary.approvals
+    )
+    is_inf = math.isinf(cost_per_approval)
+    cost_value = None if is_inf else round(cost_per_approval, 4)
+
+    return {
+        "has_previous_round": True,
+        "last_round": {
+            "tactic": summary.tactic,
+            "spent": summary.spent,
+            "approvals": summary.approvals,
+            "rejection_signals": list(summary.rejection_signals),
+            "observation_hint": summary.observation_hint,
+        },
+        "cost_per_approval": cost_value,
+        "is_cost_per_approval_infinite": is_inf,
+        "within_max_cost": False if is_inf else cost_per_approval <= max_cost_per_approval,
+        "below_coupon_discount": False if is_inf else cost_per_approval < coupon_discount,
+        "attack_budget_left": _get_field(public_view, "attack_budget_left"),
+    }
+
+
 def is_tactic_profitable(
     spent: float,
     approvals: int,
@@ -170,7 +232,9 @@ def choose_fallback_decision(
     volume_cap = max(0, int(max_volume))
 
     if not ordered_catalog or attack_budget_remaining <= 0 or volume_cap <= 0:
-        fallback_tactic = ordered_catalog[0].tactic_id if ordered_catalog else TacticId.SMS_CPF.value
+        fallback_tactic = (
+            ordered_catalog[0].tactic_id if ordered_catalog else TacticId.SMS_CPF.value
+        )
         return BotDecisionPayload(
             tactic=fallback_tactic,
             volume=0,
@@ -211,10 +275,11 @@ def choose_fallback_decision(
         for candidate in ordered_catalog:
             cand_id = candidate.tactic_id
             cand_cost = float(candidate.unit_cost)
-            if (
-                cand_id not in used_set
-                and signal in candidate.avoids_signals
-                and cand_cost < coupon_value
+            if cand_id in used_set or cand_cost >= coupon_value:
+                continue
+            if any(
+                _signal_matches_avoided(signal, avoided)
+                for avoided in candidate.avoids_signals
             ):
                 vol = (
                     max(1, min(volume_cap, int(attack_budget_remaining // cand_cost)))
