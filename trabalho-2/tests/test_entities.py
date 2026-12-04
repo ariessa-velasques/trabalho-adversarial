@@ -179,6 +179,7 @@ def test_event_types_cover_the_canonical_log() -> None:
         "contestation_opened",
         "contestation_resolved",
         "policy_changed",
+        "guardrail_blocked",
         "bot_strategy_changed",
         "bot_cost_recorded",
     }

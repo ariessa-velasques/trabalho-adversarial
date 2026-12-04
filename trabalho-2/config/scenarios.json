@@ -31,6 +31,12 @@
       "attempt_limit": 3,
       "attempt_window_hours": 24,
       "probing_min_attempts": 3
+    },
+    "analyst": {
+      "payer_accounts_min": 4,
+      "suspicious_redemptions_high": 5,
+      "payer_refusals_min": 3,
+      "conversion_drop": 0.05
     }
   },
   "costs": {
@@ -46,12 +52,15 @@
     "streams": ["scenarios", "bot", "engine", "review", "costs"]
   },
   "modes": {
-    "run": "rules",
-    "defense": "redesign",
-    "generic_message": true,
-    "attempt_limit_on": true,
-    "probing_detection": true,
-    "contestation_channel": true
+    "run": "rules"
+  },
+  "policy": {
+    "initial": {
+      "message_mode": "detailed",
+      "device_limit": false,
+      "payer_link": false,
+      "payer_verification": false
+    }
   },
   "tactics": {
     "catalog": [

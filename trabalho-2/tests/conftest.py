@@ -32,19 +32,26 @@ MINIMAL_CONFIG: dict[str, object] = {
     "thresholds": {
         "bot": {"retreat_cost_per_approved": 20.0, "safety_margin": 0.0},
         "am3": {"attempt_limit": 3, "attempt_window_hours": 24, "probing_min_attempts": 3},
+        "analyst": {
+            "payer_accounts_min": 4,
+            "suspicious_redemptions_high": 5,
+            "payer_refusals_min": 3,
+            "conversion_drop": 0.05,
+        },
     },
     "costs": {
         "charged_per_attempt": True,
         "tactics": {"sms_cpf": 5.0, "sms_cpf_emulator": 6.0, "mule": 30.0},
     },
     "seeds": {"master": 7, "streams": ["scenarios", "bot", "engine", "review", "costs"]},
-    "modes": {
-        "run": "rules",
-        "defense": "redesign",
-        "generic_message": True,
-        "attempt_limit_on": True,
-        "probing_detection": True,
-        "contestation_channel": True,
+    "modes": {"run": "rules"},
+    "policy": {
+        "initial": {
+            "message_mode": "detailed",
+            "device_limit": False,
+            "payer_link": False,
+            "payer_verification": False,
+        }
     },
     "tactics": {
         "catalog": [

@@ -30,7 +30,18 @@ creditado aqui — os eventos apenas registram o que o checkout já aplicou.
 
 from __future__ import annotations
 
-from models.entities import Attempt, Decision, Event, Order, Redemption, SimulationState
+import math
+from collections.abc import Mapping
+
+from models.entities import (
+    Attempt,
+    Decision,
+    Event,
+    Order,
+    Policy,
+    Redemption,
+    SimulationState,
+)
 from models.enums import ContestationStatus, EventType, Outcome
 
 __all__ = [
@@ -39,7 +50,10 @@ __all__ = [
     "coupon_decided",
     "contestation_opened",
     "contestation_reviewed",
+    "guardrail_blocked",
     "order_completed",
+    "policy_changed",
+    "policy_snapshot",
     "rate_limited",
     "redemption_completed",
     "verification_completed",
@@ -404,5 +418,138 @@ def contestation_reviewed(
             "attempt_id": attempt.attempt_id,
             "status": status.value,
             "policy_version": state.policy.version,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Política: mudança decidida pelo analista entre rodadas (I-06)
+# ---------------------------------------------------------------------------
+
+
+def policy_snapshot(policy: Policy) -> dict[str, object]:
+    """Política como dicionário serializável (versão e alavancas, em ordem fixa)."""
+
+    if not isinstance(policy, Policy):
+        raise ValueError(f"policy: esperado Policy, obtido {type(policy).__name__}")
+    return {
+        "version": policy.version,
+        "verification": policy.verification.value,
+        "message_mode": policy.message_mode.value,
+        "device_limit": policy.device_limit,
+        "payer_link": policy.payer_link,
+        "payer_verification": policy.payer_verification,
+    }
+
+
+def _check_policy_event_args(
+    state: SimulationState, round_number: int, occurred_at: float, source: str
+) -> None:
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    if isinstance(round_number, bool) or not isinstance(round_number, int) or round_number < 1:
+        raise ValueError("round_number: esperado inteiro maior que zero")
+    if (
+        isinstance(occurred_at, bool)
+        or not isinstance(occurred_at, (int, float))
+        or not math.isfinite(occurred_at)
+        or occurred_at < 0
+    ):
+        raise ValueError("occurred_at: esperado número finito maior ou igual a zero")
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("source: esperado texto não vazio")
+
+
+def policy_changed(
+    state: SimulationState,
+    previous: Policy,
+    new: Policy,
+    *,
+    round_number: int,
+    occurred_at: float,
+    observed_trigger: str,
+    observed_value: float,
+    threshold: float | None = None,
+    rationale: str = "",
+    source: str = "fallback",
+) -> Event:
+    """Mudança de política entre rodadas: anterior, nova, gatilho e valor observado.
+
+    ``round_number`` é a rodada que acabou de fechar; a nova política vale
+    a partir da seguinte (``effective_from_round``). Toda mudança gera um
+    evento (ADR-011 §7); proposta sem mudança não gera. ``source`` diz quem
+    decidiu: ``agent`` (LLM) ou ``fallback`` (regras equivalentes).
+    """
+
+    _check_policy_event_args(state, round_number, occurred_at, source)
+    if not isinstance(previous, Policy) or not isinstance(new, Policy):
+        raise ValueError("previous/new: esperado Policy")
+    if policy_snapshot(previous) == policy_snapshot(new):
+        raise ValueError("policy_changed: a nova política é igual à anterior")
+    if new.version == previous.version:
+        raise ValueError("policy_changed: a nova política precisa de outra versão")
+    if not isinstance(observed_trigger, str) or not observed_trigger.strip():
+        raise ValueError("observed_trigger: esperado texto não vazio")
+    if (
+        isinstance(observed_value, bool)
+        or not isinstance(observed_value, (int, float))
+        or not math.isfinite(observed_value)
+    ):
+        raise ValueError("observed_value: esperado número finito")
+    return _append(
+        state,
+        event_type=EventType.POLICY_CHANGED,
+        round_number=round_number,
+        occurred_at=occurred_at,
+        account_id=None,
+        payload={
+            "previous": policy_snapshot(previous),
+            "new": policy_snapshot(new),
+            "observed_trigger": observed_trigger,
+            "observed_value": observed_value,
+            "threshold": threshold,
+            "rationale": rationale,
+            "source": source,
+            "effective_from_round": round_number + 1,
+        },
+    )
+
+
+def guardrail_blocked(
+    state: SimulationState,
+    proposal: Mapping[str, object],
+    *,
+    round_number: int,
+    occurred_at: float,
+    code: str,
+    reason: str,
+    observed_value: float | None = None,
+    source: str = "agent",
+) -> Event:
+    """Proposta de política barrada pelo guardrail determinístico (I-06).
+
+    A política vigente continua a mesma; o evento guarda a proposta, o
+    código da regra que bloqueou e o valor observado que a motivou.
+    """
+
+    _check_policy_event_args(state, round_number, occurred_at, source)
+    if not isinstance(proposal, Mapping):
+        raise ValueError("proposal: esperado mapeamento")
+    for name, value in (("code", code), ("reason", reason)):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{name}: esperado texto não vazio")
+    return _append(
+        state,
+        event_type=EventType.GUARDRAIL_BLOCKED,
+        round_number=round_number,
+        occurred_at=occurred_at,
+        account_id=None,
+        payload={
+            "proposal": dict(proposal),
+            "code": code,
+            "reason": reason,
+            "observed_value": observed_value,
+            "policy_version": state.policy.version,
+            "source": source,
         },
     )
