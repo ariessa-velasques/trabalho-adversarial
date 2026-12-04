@@ -13,25 +13,11 @@ dependencies = [
     "python-dotenv>=1.0.0",
 ]
 
-# Sem console script por ora: o antigo `trabalho-2` servia o build do frontend
-# e foi retirado na I-01. O comando volta na I-08 apontando para o `main.py`
-# do simulador. Para servir o build do front: `uv run python -m views.app`.
+# Sem console script por ora: o CLI headless (`main.py`, ADR-013) volta na I-08.
+# O frontend React foi removido; a demonstração é headless.
 
 [tool.uv.build-backend]
-module-name = ["models", "agents", "controllers", "views", "evaluation"]
-# O frontend é construído com npm; node_modules e artefatos de desenvolvimento não
-# entram no pacote. O build final (views/web/dist) é incluído para o wheel servir a UI.
-source-exclude = ["web/node_modules/**", "web/.vite/**", "web/*.tsbuildinfo"]
-wheel-exclude = [
-    "web/node_modules/**",
-    "web/src/**",
-    "web/index.html",
-    "web/package.json",
-    "web/package-lock.json",
-    "web/tsconfig.json",
-    "web/vite.config.ts",
-    "web/*.tsbuildinfo",
-]
+module-name = ["models", "agents", "controllers", "evaluation"]
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

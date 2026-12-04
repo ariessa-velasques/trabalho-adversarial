@@ -2,11 +2,14 @@
 
 ## Status
 
-**Adiada — 03/12/2026.** O front fica versionado em `src/views/web/` e `docs/prototipo_interface/`, mas sai do caminho
-avaliado: hoje ele lê dados sintéticos fixos, o que no vídeo pode parecer a "sequência roteirizada" que o enunciado
-proíbe, e não pontua nos critérios de agentes e rodadas (plano revisado §9.1; ADR-016). Volta como experimental só se
-for ligado ao `events.jsonl` de uma execução real, num PR separado. Registro original: aceita em 20/11/2026, substitui
-a ADR-008 e emenda a camada de view da ADR-010.
+**Depreciada — 04/12/2026.** O frontend React/TypeScript (`src/views/web/`), o protótipo
+`docs/prototipo_interface/` e o servidor `src/views/app.py` foram **removidos do repositório**. A demonstração é
+headless (ADR-013) e o CLI (`main.py`) volta na I-08. Não há mais camada de view versionada.
+
+**Histórico.** A decisão foi adiada em 03/12/2026 porque o front lia dados sintéticos fixos, o que podia parecer a
+"sequência roteirizada" que o enunciado proíbe, e não pontuava nos critérios de agentes e rodadas (plano revisado
+§9.1; ADR-016). O registro original, aceito em 20/11/2026, substituiu a ADR-008 e emendou a camada de view da
+ADR-010.
 
 ## Contexto
 

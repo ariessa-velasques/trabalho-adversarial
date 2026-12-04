@@ -21,7 +21,6 @@ defendida na apresentação e revisada depois.
 
 ```mermaid
 graph TD
-    UI["views/web (V)<br/>React + TypeScript<br/>(adiada, ADR-014)"] -.-> C["controllers/ (C)<br/>rounds (Workflow + Loop), execution, results"]
     CLI["uv run trabalho-2<br/>(controllers.cli, headless)"] --> C
     C --> M["models/ (M)<br/>entities, enums, config, rules, scenarios, checkout, events, observations"]
     C --> AG["agents/<br/>bot (Agent), analyst (Agent), engine (regras)"]
@@ -31,15 +30,14 @@ graph TD
     M --> OUT["saidas/runs/&lt;run_id&gt;/<br/>events.jsonl + agno.log + CSV"]
 ```
 
-A view não importa `models/` nem `agents/`: recebe dados prontos do controller. `evaluation/` é o único consumidor dos
-rótulos e do mapa pessoa↔conta. O frontend React está **adiado** (ADR-014): a demonstração é pelo terminal + gráfico.
+A demonstração é **headless** (ADR-013): não há camada de view versionada; o frontend React foi removido e a ADR-014
+está depreciada. `evaluation/` é o único consumidor dos rótulos e do mapa pessoa↔conta.
 
 ## Estrutura de módulos (MVC simples)
 
-A organização segue as ADR-010 e ADR-011: `models/` (M), `views/` (V) e `controllers/` (C). `agents/` e `evaluation/`
-ficam
-fora do MVC porque são, respectivamente, atores de domínio e avaliador isolado. A árvore mantém o protótipo enxuto, mas
-separa as responsabilidades que vão crescer (regras puras, páginas e componentes).
+A organização segue as ADR-010 e ADR-011: `models/` (M) e `controllers/` (C); a camada de view foi removida junto com
+o frontend. `agents/` e `evaluation/` ficam fora do MVC porque são, respectivamente, atores de domínio e avaliador
+isolado.
 
 ```text
 trabalho-2/
@@ -70,16 +68,6 @@ trabalho-2/
 │   │   ├── rounds.py
 │   │   ├── execution.py
 │   │   └── results.py
-│   ├── views/                      # V — React + TypeScript
-│   │   ├── app.py                  # serve views/web/dist
-│   │   └── web/
-│   │       ├── package.json
-│   │       ├── index.html
-│   │       └── src/
-│   │           ├── app/
-│   │           ├── components/
-│   │           ├── data/
-│   │           └── pages/
 │   └── evaluation/
 │       └── metrics.py
 └── tests/
@@ -108,7 +96,7 @@ O protocolo da rodada está na ADR-011. A demonstração roda por
 | [ADR-011](ADR-011-iteracao-adversarial.md)                  | Protocolo da rodada, projeções e gatilhos; 3 a 5 rodadas (emenda ADR-015/016)     | Aceita (emenda 03/12)     |
 | [ADR-012](ADR-012-economia-do-atacante.md)                  | Economia do atacante: orçamento, custo por tática e recuo por ROI                 | Aceita (emenda 03/12)     |
 | [ADR-013](ADR-013-execucao-headless.md)                     | Execução headless; caminho da demonstração (`controllers.cli:main`)               | Aceita (emenda 03/12)     |
-| [ADR-014](ADR-014-frontend-react-typescript.md)             | Frontend React/TypeScript em `src/views/web/`; build servido por `views/app.py`   | **Adiada** (03/12)        |
+| [ADR-014](ADR-014-frontend-react-typescript.md)             | Frontend React/TypeScript em `src/views/web/`; build servido por `views/app.py`   | **Depreciada** (04/12)    |
 | [ADR-015](ADR-015-vinculo-por-titular-de-pagamento.md)      | Resposta ao feedback: vínculo das contas pelo titular do pagamento (`payer_id`)   | Aceita                    |
 | [ADR-016](ADR-016-agentes-agno-conforme-as-aulas.md)        | Agentes Agno conforme as aulas: modelo + harness, `Workflow` + `Loop`, sem `Team` | Aceita                    |
 
@@ -128,7 +116,7 @@ O protocolo da rodada está na ADR-011. A demonstração roda por
 | Organização de pastas (MVC simples)                               | ADR-010                   |
 | Quatro controles da AM3 (Trabalho 1, §4.5 e §5.2)                 | ADR-003, ADR-006, ADR-009 |
 | Configuração e sementes registradas (§6.4)                        | ADR-005, ADR-007          |
-| Demonstração e CSV (§6.2 e §6.4)                                  | ADR-005, ADR-013 (ADR-014 adiada) |
+| Demonstração e CSV (§6.2 e §6.4)                                  | ADR-005, ADR-013          |
 | Três a cinco rodadas conectadas (plano revisado)                  | ADR-011, ADR-016          |
 | Recuo do bot por custo por aprovação e ROI (plano)                | ADR-012, ADR-015          |
 | Execução headless e histórico da simulação (plano)                | ADR-005, ADR-013          |
@@ -156,22 +144,25 @@ O protocolo da rodada está na ADR-011. A demonstração roda por
    emenda
    da ADR-005 adota `saidas/runs/<run_id>/events.jsonl` como fonte canônica, com CSV derivado, e dispensa a pasta
    `logs/`.
-7. **`AGENTS.md` §4/§5 × frontend dedicado** (histórico; com a ADR-014 adiada, a demonstração é headless). O `AGENTS.md` ainda cita `streamlit run app.py` e as páginas Python em
-   `views/pages/`. A ADR-014 substitui a view pelo app React/TypeScript em `src/views/web/` e mantém `views/app.py`
-   apenas como servidor do build. O restante do MVC e a separação de informação não mudam.
+7. **`AGENTS.md` §4/§5 × frontend dedicado** (histórico; resolvido com a remoção do frontend em 04/12/2026). A
+   ADR-014 chegou a substituir a view pelo app React/TypeScript em `src/views/web/` e a manter `views/app.py` como
+   servidor do build. Com a ADR-014 depreciada, o frontend e o servidor foram removidos e a demonstração é headless
+   (ADR-013). O restante do MVC e a separação de informação não mudam.
 
 8. **Plano revisado (#25) × ADR-002/003/011/012/014.** O plano revisado muda o recorte (AM2 → AM3), os agentes, o
    número de rodadas, o catálogo e a defesa. **Resolvido em 03/12/2026** pelas ADR-015 e ADR-016, que substituem a
-   ADR-002, emendam as ADR-003, 010, 011, 012 e 013 e adiam a ADR-014.
+   ADR-002, emendam as ADR-003, 010, 011, 012 e 013 e adiam a ADR-014 (depreciada em 04/12/2026 com a remoção do
+   frontend).
 
 ## Estado do ambiente
 
 - Python **3.12.16**, `agno==3.1.7`, `pandas==3.1.1` e `pytest==9.2.0` via `uv`; `streamlit` foi removido na ADR-014.
-- O front React continua versionado em `src/views/web/` (Node 22, npm 10), mas está **adiado** (ADR-014).
+- O frontend React, o protótipo `docs/prototipo_interface/` e `src/views/app.py` foram removidos em 04/12/2026; Node e
+  npm não são mais necessários.
 - `models/` (config, entidades, regra do cupom, cenários, checkout, eventos e projeções) está implementado (I-01, I-03).
   Em 03/12/2026, `agents/`, `controllers/` e `evaluation/` estão em implementação (I-04 a I-10).
 - As ADR-015 e ADR-016 foram criadas em 03/12/2026 (I-02); a ADR-002 foi substituída, as ADR-003, 010, 011, 012 e 013
-  emendadas e a ADR-014 adiada.
+  emendadas e a ADR-014 depreciada.
 
 ## Decisões em aberto
 
