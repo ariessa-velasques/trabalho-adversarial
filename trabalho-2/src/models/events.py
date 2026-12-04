@@ -15,16 +15,11 @@ Trabalho 1 §6.3) — divergência de nomenclatura registrada conforme AGENTS.md
 
 - ``account_created``        → ``signup_completed`` (cadastro concluído em PE1);
 - ``verification_requested`` → ``verification_requested``;
-<<<<<<< HEAD
-- ``verification_completed`` → ``verification_completed``;
-=======
 - ``verification_completed`` → ``verification_completed`` (passou ou não);
->>>>>>> origin/dev
 - ``coupon_decided``         → ``coupon_decided``;
 - ``rate_limited``           → ``limit_triggered`` (o resultado público
   permanece ``rate_limited`` no vocabulário fechado de ``Outcome``, ADR-011 §4);
 - ``redemption_completed``   → ``redemption_completed``;
-- ``round_closed``           → ``round_closed`` (fechamento do controller);
 - ``contestation_opened``    → ``contestation_opened``;
 - ``contestation_reviewed``  → ``contestation_resolved``.
 
@@ -35,8 +30,18 @@ creditado aqui — os eventos apenas registram o que o checkout já aplicou.
 
 from __future__ import annotations
 
-from models.entities import Attempt, Decision, Event, Order, Redemption, SimulationState
-from models.enums import ContestationStatus, EventType, Outcome
+import math
+
+from models.entities import (
+    Attempt,
+    Decision,
+    Event,
+    Order,
+    Policy,
+    Redemption,
+    SimulationState,
+)
+from models.enums import ContestationStatus, EventType, Outcome, TacticId
 
 __all__ = [
     "account_created",
@@ -44,21 +49,16 @@ __all__ = [
     "coupon_decided",
     "contestation_opened",
     "contestation_reviewed",
+    "guardrail_blocked",
     "order_completed",
+    "policy_changed",
+    "policy_snapshot",
     "rate_limited",
     "redemption_completed",
-<<<<<<< HEAD
-    "round_closed",
-=======
->>>>>>> origin/dev
+    "tactic_chosen",
     "verification_completed",
     "verification_requested",
 ]
-
-
-# ---------------------------------------------------------------------------
-# Anexação ao log append-only (única porta de escrita de eventos)
-# ---------------------------------------------------------------------------
 
 
 def _append(
@@ -67,7 +67,7 @@ def _append(
     event_type: EventType,
     round_number: int,
     occurred_at: float,
-    account_id: str | None,
+    account_id: str,
     payload: dict[str, object],
 ) -> Event:
     """Cria o evento com identidade completa e anexa ao estado (ADR-005 §2)."""
@@ -93,17 +93,8 @@ def _check_state_and_attempt(state: SimulationState, attempt: Attempt) -> None:
         raise ValueError(f"attempt: esperado Attempt, obtido {type(attempt).__name__}")
 
 
-# ---------------------------------------------------------------------------
-# PE1: cadastro
-# ---------------------------------------------------------------------------
-
-
 def account_created(state: SimulationState, attempt: Attempt) -> Event:
-    """Cadastro concluído (PE1): conta registrada com os sinais apresentados.
-
-    Os sinais saem na ordem canônica de ``SIGNAL_KINDS`` para o log ser
-    determinístico (ADR-007 §6).
-    """
+    """Cadastro concluído (PE1): conta registrada com os sinais apresentados."""
 
     _check_state_and_attempt(state, attempt)
     return _append(
@@ -116,21 +107,12 @@ def account_created(state: SimulationState, attempt: Attempt) -> Event:
     )
 
 
-# ---------------------------------------------------------------------------
-# Decisão do motor sobre a tentativa
-# ---------------------------------------------------------------------------
-
-
 def coupon_decided(
     state: SimulationState,
     attempt: Attempt,
     decision: Decision,
 ) -> Event:
-    """Decisão do motor sobre o cupom da tentativa (resultado público).
-
-    O motivo interno da ``Decision`` fica de fora do log: as projeções
-    expõem só ``outcome`` e ``public_message`` (ADR-006 §5).
-    """
+    """Decisão do motor sobre o cupom da tentativa (resultado público)."""
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(decision, Decision):
@@ -184,22 +166,12 @@ def verification_completed(
     attempt: Attempt,
     *,
     passed: bool,
-<<<<<<< HEAD
-    occurred_at: float | None = None,
-) -> Event:
-    """Resultado da verificação pedida pelo motor (PE1 → PE2; I-05).
-
-    O executor sorteia o resultado com o RNG do ator e registra aqui. O
-    evento diz apenas se a verificação passou; a decisão pública resultante
-    continua sendo anexada por ``coupon_decided``.
-=======
     occurred_at: float,
 ) -> Event:
     """Resultado da verificação pedida pelo motor: passou ou não (I-05).
 
     O sorteio é do lado do cliente (executor, com o RNG do ator); o evento só
     registra o resultado. ``occurred_at`` é o instante simulado da conclusão.
->>>>>>> origin/dev
     """
 
     _check_state_and_attempt(state, attempt)
@@ -209,28 +181,14 @@ def verification_completed(
         state,
         event_type=EventType.VERIFICATION_COMPLETED,
         round_number=attempt.round_number,
-<<<<<<< HEAD
-        occurred_at=attempt.occurred_at if occurred_at is None else occurred_at,
-        account_id=attempt.account_id,
-        payload={
-            "attempt_id": attempt.attempt_id,
-            "passed": passed,
-            "policy_version": state.policy.version,
-        },
-=======
         occurred_at=occurred_at,
         account_id=attempt.account_id,
         payload={"attempt_id": attempt.attempt_id, "passed": passed},
->>>>>>> origin/dev
     )
 
 
 def rate_limited(state: SimulationState, attempt: Attempt) -> Event:
-    """Tentativa bloqueada por limite (evento ``limit_triggered``).
-
-    O resultado público permanece ``rate_limited`` no vocabulário fechado
-    (ADR-011 §4); os detalhes do limite pertencem à política vigente.
-    """
+    """Tentativa bloqueada por limite (evento ``limit_triggered``)."""
 
     _check_state_and_attempt(state, attempt)
     return _append(
@@ -251,11 +209,7 @@ def budget_alert(
     remaining_cents: int,
     requested_discount_cents: int,
 ) -> Event:
-    """Orçamento de aquisição insuficiente para concluir o pedido (PE2).
-
-    Evento operacional do motor: expõe o reste e o desconto pedidos — o bot
-    nunca o recebe (ADR-006 §1). Valores em centavos, exatos.
-    """
+    """Orçamento de aquisição insuficiente para concluir o pedido (PE2)."""
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(order, Order):
@@ -280,11 +234,6 @@ def budget_alert(
     )
 
 
-# ---------------------------------------------------------------------------
-# PE2: conclusão do pedido e resgate
-# ---------------------------------------------------------------------------
-
-
 def order_completed(
     state: SimulationState,
     attempt: Attempt,
@@ -292,14 +241,7 @@ def order_completed(
     *,
     occurred_at: float,
 ) -> Event:
-    """Pedido concluído sem resgate do cupom (PE2).
-
-    Registra a primeira compra de valor até o mínimo do cupom: o pedido é
-    concluído **sem desconto** e a conta perde a elegibilidade para sempre —
-    o cupom vale só para a primeira compra (decisão do grupo, plano revisado
-    §11). Nada é debitado do orçamento e não há ``redemption_completed``;
-    este evento é o registro auditável da conclusão.
-    """
+    """Pedido concluído sem resgate do cupom (PE2)."""
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(order, Order):
@@ -333,13 +275,7 @@ def redemption_completed(
     commission_cents: int,
     occurred_at: float | None = None,
 ) -> Event:
-    """Resgate concluído: desconto debitado e comissão creditada no mesmo evento.
-
-    ``commission_cents`` é a comissão da plataforma sobre o pedido (fração
-    configurada em ``config.coupon.commission_rate``), calculada e debitada
-    pelo checkout — aqui ela só é registrada, uma única vez, no mesmo evento
-    do resgate (AGENTS.md §6).
-    """
+    """Resgate concluído: desconto debitado e comissão creditada no mesmo evento."""
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(order, Order):
@@ -378,44 +314,6 @@ def redemption_completed(
     )
 
 
-# ---------------------------------------------------------------------------
-# Fechamento da rodada (controller / Workflow)
-# ---------------------------------------------------------------------------
-
-
-def round_closed(
-    state: SimulationState,
-    *,
-    round_number: int,
-    occurred_at: float,
-    payload: dict[str, object],
-) -> Event:
-    """Fecha a rodada com a cadeia ação → resposta → observação → adaptação.
-
-    Evento de escopo da execução (sem conta): o controller grava a decisão
-    do bot, o resultado do checkout, a observação do analista e a adaptação
-    aplicada para a rodada seguinte. ``stable`` e ``stop_reason`` dizem se o
-    ``Loop`` do Agno vai parar por estabilidade ou por atingir o máximo de
-    rodadas.
-    """
-
-    if not isinstance(state, SimulationState):
-        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
-    return _append(
-        state,
-        event_type=EventType.ROUND_CLOSED,
-        round_number=round_number,
-        occurred_at=occurred_at,
-        account_id=None,
-        payload=payload,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Canal de contestação da AM3
-# ---------------------------------------------------------------------------
-
-
 def contestation_opened(
     state: SimulationState,
     attempt: Attempt,
@@ -445,11 +343,7 @@ def contestation_reviewed(
     attempt: Attempt,
     status: ContestationStatus,
 ) -> Event:
-    """Revisão da contestação concluída (evento ``contestation_resolved``).
-
-    Reverter não é aprovar automaticamente: o checkout reavalia primeira
-    compra, valor e orçamento em uma decisão nova (Trabalho 1 §6.2).
-    """
+    """Revisão da contestação concluída (evento ``contestation_resolved``)."""
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(status, ContestationStatus):
@@ -466,5 +360,164 @@ def contestation_reviewed(
             "attempt_id": attempt.attempt_id,
             "status": status.value,
             "policy_version": state.policy.version,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Política: mudança decidida pelo analista entre rodadas (I-06)
+# ---------------------------------------------------------------------------
+
+
+def policy_snapshot(policy: Policy) -> dict[str, object]:
+    """Política como dicionário serializável (versão e alavancas, em ordem fixa)."""
+
+    if not isinstance(policy, Policy):
+        raise ValueError(f"policy: esperado Policy, obtido {type(policy).__name__}")
+    return {
+        "version": policy.version,
+        "verification": policy.verification.value,
+        "message_mode": policy.message_mode.value,
+        "device_limit": policy.device_limit,
+        "payer_link": policy.payer_link,
+        "payer_verification": policy.payer_verification,
+    }
+
+
+def _check_policy_event_args(
+    state: SimulationState, round_number: int, occurred_at: float, source: str
+) -> None:
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    if isinstance(round_number, bool) or not isinstance(round_number, int) or round_number < 1:
+        raise ValueError("round_number: esperado inteiro maior que zero")
+    if (
+        isinstance(occurred_at, bool)
+        or not isinstance(occurred_at, (int, float))
+        or not math.isfinite(occurred_at)
+        or occurred_at < 0
+    ):
+        raise ValueError("occurred_at: esperado número finito maior ou igual a zero")
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("source: esperado texto não vazio")
+
+
+def policy_changed(
+    state: SimulationState,
+    previous: Policy,
+    new: Policy,
+    *,
+    round_number: int,
+    occurred_at: float,
+    observed_trigger: str,
+    observed_value: float,
+    threshold: float | None = None,
+    rationale: str = "",
+    source: str = "fallback",
+) -> Event:
+    """Mudança de política entre rodadas: anterior, nova, gatilho e valor observado.
+
+    ``round_number`` é a rodada que acabou de fechar; a nova política vale
+    a partir da seguinte (``effective_from_round``). Toda mudança gera um
+    evento (ADR-011 §7); proposta sem mudança não gera. ``source`` diz quem
+    decidiu: ``agent`` (LLM) ou ``fallback`` (regras equivalentes).
+    """
+
+    _check_policy_event_args(state, round_number, occurred_at, source)
+    if not isinstance(previous, Policy) or not isinstance(new, Policy):
+        raise ValueError("previous/new: esperado Policy")
+    if policy_snapshot(previous) == policy_snapshot(new):
+        raise ValueError("policy_changed: a nova política é igual à anterior")
+    if new.version == previous.version:
+        raise ValueError("policy_changed: a nova política precisa de outra versão")
+    if not isinstance(observed_trigger, str) or not observed_trigger.strip():
+        raise ValueError("observed_trigger: esperado texto não vazio")
+    if (
+        isinstance(observed_value, bool)
+        or not isinstance(observed_value, (int, float))
+        or not math.isfinite(observed_value)
+    ):
+        raise ValueError("observed_value: esperado número finito")
+    return _append(
+        state,
+        event_type=EventType.POLICY_CHANGED,
+        round_number=round_number,
+        occurred_at=occurred_at,
+        account_id=None,
+        payload={
+            "previous": policy_snapshot(previous),
+            "new": policy_snapshot(new),
+            "observed_trigger": observed_trigger,
+            "observed_value": observed_value,
+            "threshold": threshold,
+            "rationale": rationale,
+            "source": source,
+            "effective_from_round": round_number + 1,
+        },
+    )
+
+
+def tactic_chosen(
+    state: SimulationState,
+    *,
+    tactic: TacticId | str,
+    volume: int,
+    observation_used: str,
+    rationale: str = "",
+    round_number: int | None = None,
+    occurred_at: float = 0.0,
+    account_id: str = "bot",
+) -> Event:
+    """Registra a escolha de tática e volume do bot na rodada (sem relógio)."""
+
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    tactic_value = tactic.value if isinstance(tactic, TacticId) else str(tactic)
+    target_round = state.current_round if round_number is None else round_number
+    return _append(
+        state,
+        event_type=EventType.TACTIC_CHOSEN,
+        round_number=target_round,
+        occurred_at=occurred_at,
+        account_id=account_id,
+        payload={
+            "tactic": tactic_value,
+            "volume": int(volume),
+            "observation_used": observation_used,
+            "rationale": rationale,
+        },
+    )
+
+
+def guardrail_blocked(
+    state: SimulationState,
+    *,
+    reason: str,
+    tactic: TacticId | str | None = None,
+    requested_spend: float | None = None,
+    budget_limit: float | None = None,
+    round_number: int | None = None,
+    occurred_at: float = 0.0,
+    account_id: str = "bot",
+) -> Event:
+    """Registra bloqueio de decisão do bot pelo guardrail (sem relógio)."""
+
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    tactic_value = (
+        tactic.value if isinstance(tactic, TacticId) else (str(tactic) if tactic is not None else None)
+    )
+    target_round = state.current_round if round_number is None else round_number
+    return _append(
+        state,
+        event_type=EventType.GUARDRAIL_BLOCKED,
+        round_number=target_round,
+        occurred_at=occurred_at,
+        account_id=account_id,
+        payload={
+            "reason": reason,
+            "tactic": tactic_value,
+            "requested_spend": requested_spend,
+            "budget_limit": budget_limit,
         },
     )

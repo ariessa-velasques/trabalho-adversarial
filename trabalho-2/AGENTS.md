@@ -43,16 +43,12 @@ Se código e documento divergirem, adapte o código e registre a divergência; n
 - `src/views/app.py` serve o build estático do front (`uv run python -m views.app`). O console script `trabalho-2`
   foi **removido na I-01** (dependia do front) e volta na I-08 apontando para o `main.py` do simulador.
 - `models/` (config, entidades, enums, regras do cupom, cenários, eventos, checkout e as projeções
-<<<<<<< HEAD
-  `PublicView`/`OperationalView`/`EvaluationView` em `models/observations.py`) e `tests/` (212 testes offline) estão
-  implementados. `controllers/rounds.py` monta o `Workflow` com `Loop` e `controllers/execution.py` executa a rodada;
-  `agents/` traz os fallbacks determinísticos de bot, motor, políticas e táticas (I-04/I-05/I-06). `evaluation/` continua
-  esqueleto.
-=======
-  `PublicView`/`OperationalView`/`EvaluationView` em `models/observations.py`) e `tests/` (226 testes offline) estão
-  implementados, assim como o motor antifraude determinístico em `agents/engine.py` (I-05). O resto de `agents/`,
-  `controllers/` e `evaluation/` continua esqueleto.
->>>>>>> origin/dev
+  `PublicView`/`OperationalView`/`EvaluationView` em `models/observations.py`) e `tests/` (250 testes offline) estão
+  implementados, assim como o motor antifraude determinístico em `agents/engine.py` (I-05) e o analista do motor em
+  `agents/analyst.py` (I-06): métricas só com contagens, fallback por regras, guardrail, `Agent` do Agno e os eventos
+  `policy_changed`/`guardrail_blocked`. A política inicial vem de `policy.initial` e os gatilhos do analista de
+  `thresholds.analyst` em `config/scenarios.json`; `modes` ficou só com `run`. O resto de `agents/`, `controllers/` e
+  `evaluation/` continua esqueleto.
 - Contrato da I-03 (#28): sinais tipados (`Signals`: `email`, `phone`, `cpf`, `device_id`, `address`, `payer_id`) em
   `Account` e `Attempt`; `Attempt` não tem tática — o vínculo tentativa → tática fica no `AttackLedger` do
   `SimulationState`; táticas `sms_cpf`, `sms_cpf_emulator` e `mule`; modos `rules` e `llm`.
@@ -68,11 +64,7 @@ npm --prefix src/views/web run dev       # Vite com recarga
 npm --prefix src/views/web run typecheck # tsc estrito
 npm --prefix src/views/web run build     # gera src/views/web/dist
 uv run python -m views.app               # serve o build do front em :8501
-<<<<<<< HEAD
-uv run pytest                            # suíte offline (212 testes)
-=======
-uv run pytest                            # suíte offline (226 testes)
->>>>>>> origin/dev
+uv run pytest                            # suíte offline (250 testes)
 uv build --wheel
 ```
 
@@ -162,11 +154,7 @@ Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o
 A suíte padrão roda **offline**. Testes que usam LLM são marcados como `llm` e pulados sem chave.
 
 O frontend tem verificação de tipos (`npm --prefix src/views/web run typecheck`) e build. Não há linter ou CI
-<<<<<<< HEAD
-configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offline com 212 testes.
-=======
-configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offline com 226 testes.
->>>>>>> origin/dev
+configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offline com 250 testes.
 
 ## 9. Não faça
 

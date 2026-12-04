@@ -128,7 +128,6 @@ def test_empty_tactics_cost_section_is_rejected(write_config) -> None:
         ("rounds.shared_device_pct", 101, "entre 0 e 100"),
         ("modes.run", "deterministic", "rules"),
         ("verification.bot_pass_rate", 1.5, "entre 0 e 1"),
-        ("modes.defense", "B3", "B1"),
         ("costs.charged_per_attempt", "sim", "booleano"),
         ("seeds.master", "42", "inteiro"),
         ("llm.temperature", 2.0, "entre 0 e 1"),
