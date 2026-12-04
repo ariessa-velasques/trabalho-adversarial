@@ -26,9 +26,9 @@ from enum import StrEnum
 
 from agno.workflow import Loop, StepInput, StepOutput, Workflow
 
+from agents.analyst import Analyst, PolicyDecision, commit_decision, initial_policy
 from agents.bot import BotDecision, BotPolicy, CouponBot
 from agents.engine import RuleEngine
-from agents.policies import AnalystPolicy, RuleAnalyst, initial_policy
 from controllers.execution import RoundExecution, RoundExecutor
 from models.checkout import Checkout
 from models.config import SimulationConfig
@@ -70,8 +70,9 @@ class RoundController:
 
     As dependências são injetáveis para os testes e para a migração das
     issues I-04 (bot), I-05 (motor) e I-06 (analista): o controller só exige
-    as portas ``BotPolicy``, ``AnalystPolicy`` e ``DecisionEngine``. O
-    fallback determinístico é usado quando nada é injetado.
+    as portas ``BotPolicy``, ``Analyst``/``PolicyDecision`` e
+    ``DecisionEngine``. O fallback determinístico é usado quando nada é
+    injetado.
     """
 
     def __init__(
@@ -105,15 +106,15 @@ class RoundController:
                 )
             self.state = state
 
-        self.bot: BotPolicy = bot or CouponBot.from_config(config)
-        self.analyst: AnalystPolicy = analyst or RuleAnalyst.from_config(config)
+        self.bot: BotPolicy = bot or CouponBot.from_config(config, state=self.state)
+        self.analyst: object = analyst or Analyst(config)
         self._require_decision_port(self.bot, "bot")
         self._require_decision_port(self.analyst, "analyst")
 
         if checkout is None:
             decision_engine = engine or RuleEngine.from_config(config)
             if not callable(getattr(decision_engine, "decide", None)):
-                raise ValueError("engine: esperado motor com decide(attempt, state)")
+                raise ValueError("engine: esperado motor com decide(attempt, view, policy)")
             self.checkout = Checkout(self.state, config, decision_engine)  # type: ignore[arg-type]
         else:
             if not isinstance(checkout, Checkout):
@@ -222,12 +223,17 @@ class RoundController:
 
         self._policy_in = self.state.policy
         view = build_operational_view(self.state)
-        policy = self.analyst.decide(view)
-        if not isinstance(policy, Policy):
+        result = self.analyst.decide(view)
+        if isinstance(result, PolicyDecision):
+            policy = commit_decision(self.state, result)
+        elif isinstance(result, Policy):
+            self.state.policy = result
+            policy = result
+        else:
             raise ValueError(
-                f"analyst: esperado Policy, obtido {type(policy).__name__}"
+                "analyst: esperado PolicyDecision ou Policy, "
+                f"obtido {type(result).__name__}"
             )
-        self.state.policy = policy
         return StepOutput(
             step_name="analyst_decision",
             content={

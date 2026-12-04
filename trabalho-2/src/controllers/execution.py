@@ -27,7 +27,6 @@ from typing import Mapping
 
 from agents.bot import BotDecision
 from agents.engine import draw_verification
-from agents.tactics import tactic_cost
 from models.checkout import Checkout
 from models.config import SimulationConfig
 from models.entities import (
@@ -256,7 +255,7 @@ class RoundExecutor:
     def _record_attack_cost(self, attempt: Attempt, tactic: TacticId) -> None:
         """Custo por tentativa, no ato do cadastro (ADR-012 §2 e §3)."""
 
-        cost = tactic_cost(self.config, tactic)
+        cost = float(self.config.costs.tactics.get(tactic.value, 0.0))
         if not self.config.costs.charged_per_attempt:
             cost = 0.0
         self.state.attack_ledger.record(

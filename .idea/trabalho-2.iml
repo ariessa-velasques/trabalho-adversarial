@@ -5,6 +5,7 @@
       <sourceFolder url="file://$MODULE_DIR$/trabalho-2/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/trabalho-2/.venv" />
     </content>
+    <orderEntry type="jdk" jdkName="~/Code/Github/trabalho-adversarial/trabalho-2/.venv" jdkType="Python SDK" />
     <orderEntry type="sourceFolder" forTests="false" />
   </component>
 </module>

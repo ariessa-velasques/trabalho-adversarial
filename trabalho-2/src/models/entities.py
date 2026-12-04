@@ -391,6 +391,12 @@ class SimulationState:
         _require_non_negative(self.budget_consumed, "budget_consumed")
         _require_enum(self.attack_ledger, AttackLedger, "attack_ledger")
 
+    @property
+    def current_round(self) -> int:
+        """Alias de leitura de ``round_number`` usado pelos agentes (I-04/I-06)."""
+
+        return self.round_number
+
     def has_attempt(self, attempt_id: str) -> bool:
         """A tentativa já está no histórico?"""
 

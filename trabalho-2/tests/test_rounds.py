@@ -16,7 +16,7 @@ from pathlib import Path
 from agno.workflow import Loop, Workflow
 
 from agents.bot import BotDecision
-from agents.policies import initial_policy
+from agents.analyst import initial_policy
 from controllers.rounds import RoundController, StopReason
 from models.config import SimulationConfig
 from models.entities import Decision
@@ -62,13 +62,13 @@ class AlternatingBot:
 class VerifyingEngine:
     """Motor de teste: pede verificação para toda tentativa (I-05)."""
 
-    def decide(self, attempt, state) -> Decision:
+    def decide(self, attempt, view, policy) -> Decision:
         return Decision(
             attempt_id=attempt.attempt_id,
             outcome=Outcome.VERIFICATION_REQUIRED,
             public_message="Confirme seus dados.",
             internal_reason="forced_verification",
-            policy_version=state.policy.version,
+            policy_version=policy.version,
         )
 
 

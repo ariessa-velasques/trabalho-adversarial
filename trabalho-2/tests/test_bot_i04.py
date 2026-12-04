@@ -23,12 +23,12 @@ CATALOG = [
     TacticSpec(
         name=TacticId.SMS_CPF_EMULATOR,
         unit_cost=6.0,
-        avoids_signals=("device", "dispositivo", "verification_required"),
+        avoids_signals=("device", "dispositivo", "aparelho", "verification_required"),
     ),
     TacticSpec(
         name=TacticId.MULE,
         unit_cost=12.0,
-        avoids_signals=("device", "dispositivo", "address", "payer", "rate_limited"),
+        avoids_signals=("device", "dispositivo", "aparelho", "address", "payer", "rate_limited"),
     ),
 ]
 
