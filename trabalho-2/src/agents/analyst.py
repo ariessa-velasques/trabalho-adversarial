@@ -962,13 +962,10 @@ def commit_decision(state: SimulationState, decision: PolicyDecision) -> Policy:
     for item in decision.blocked:
         guardrail_blocked(
             state,
-            item.proposal,
+            reason=f"{item.code}: {item.reason}",
             round_number=decision.round_number,
             occurred_at=occurred_at,
-            code=item.code,
-            reason=item.reason,
-            observed_value=item.observed_value,
-            source=decision.source,
+            account_id="analyst",
         )
     if decision.changed:
         policy_changed(

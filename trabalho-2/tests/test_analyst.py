@@ -417,9 +417,8 @@ def test_guardrail_blocks_turning_off_payer_link_with_high_suspicious_redemption
     assert [b.code for b in decision.blocked] == ["payer_link_off_with_suspicious_redemptions"]
     blocked = [e for e in state.events if e.event_type is EventType.GUARDRAIL_BLOCKED]
     assert len(blocked) == 1
-    assert blocked[0].payload["code"] == "payer_link_off_with_suspicious_redemptions"
-    assert blocked[0].payload["proposal"]["payer_link"] is False
-    assert blocked[0].payload["policy_version"] == "pol_v2"
+    assert str(blocked[0].payload["reason"]).startswith("payer_link_off_with_suspicious_redemptions:")
+    assert blocked[0].round_number == decision.round_number
 
 
 def test_guardrail_allows_turning_off_payer_link_when_the_suspicious_redemptions_fell(

@@ -182,6 +182,8 @@ def test_event_types_cover_the_canonical_log() -> None:
         "guardrail_blocked",
         "bot_strategy_changed",
         "bot_cost_recorded",
+        "tactic_chosen",
+        "guardrail_blocked",
     }
 
 
@@ -446,7 +448,6 @@ def test_state_persists_across_rounds() -> None:
 
     state = SimulationState(run_id="run_test", policy=_policy())
 
-    # Rodada 1: cadastro, sinais, janela de limite, resgate e primeira compra.
     account = _account()
     state.accounts[account.account_id] = account
     state.record_attempt(_attempt())
@@ -459,7 +460,6 @@ def test_state_persists_across_rounds() -> None:
     ].complete_first_purchase()
     state.record_event(_event(sequence=1, round_number=1))
 
-    # Rodada 2: mesmo estado — política muda, elegibilidade não reabre.
     state.round_number = 2
     state.policy = replace(_policy(), version="pol_v2", payer_link=True)
     state.record_attempt(_attempt("att_002", round_number=2, occurred_at=170.0))
