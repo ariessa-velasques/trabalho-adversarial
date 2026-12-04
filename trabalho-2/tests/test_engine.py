@@ -343,6 +343,34 @@ def test_passed_verification_unlocks_the_coupon(config: SimulationConfig) -> Non
     assert view.aggregates.verifications_approved == 1
 
 
+def test_verification_completes_only_once_per_attempt(config: SimulationConfig) -> None:
+    checkout = _checkout(config, payer_link=True, payer_verification=True)
+    _try(checkout, 1, _signals(1))
+    attempt = Attempt("att_02", "acc_02", 1, _signals(2, payer_id=_signals(1).cpf), 2.0)
+    checkout.register_attempt(attempt)
+    asked = checkout.decide(attempt)
+    checkout.complete_verification(attempt, asked, passed=False, occurred_at=2.5)
+
+    with pytest.raises(ValueError, match="já concluída"):
+        checkout.complete_verification(attempt, asked, passed=True, occurred_at=2.6)
+
+    completed = [e for e in checkout.state.events if e.event_type is EventType.VERIFICATION_COMPLETED]
+    assert [e.payload["passed"] for e in completed] == [False]
+
+
+def test_redeciding_an_attempt_does_not_count_twice_in_the_device_window(
+    config: SimulationConfig,
+) -> None:
+    checkout = _checkout(config)
+    attempt = Attempt("att_01", "acc_01", 1, _signals(1), 1.0)
+    checkout.register_attempt(attempt)
+    checkout.decide(attempt)
+    checkout.decide(attempt)
+
+    window = checkout.state.limit_windows[device_window_key(attempt.signals.device_id)]
+    assert window == (1.0,)
+
+
 def test_failed_verification_keeps_the_coupon_locked(config: SimulationConfig) -> None:
     checkout = _checkout(config, payer_link=True, payer_verification=True)
     _try(checkout, 1, _signals(1))
