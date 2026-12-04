@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from models.events import Event, EventType, create_event
+from models.entities import Event
+from models.enums import EventType
 
 try:
     from agno.exceptions import OutputCheckError
@@ -19,13 +20,31 @@ class BotPolicyViolationError(OutputCheckError):
         self.reason = message
 
 
+def _build_bot_event(
+    *,
+    event_type: EventType,
+    run_id: str,
+    round_number: int,
+    payload: dict[str, Any],
+    sequence: int = 1,
+    occurred_at: float = 0.0,
+    account_id: str = "bot",
+) -> Event:
+    return Event(
+        sequence=sequence,
+        round_number=round_number,
+        occurred_at=occurred_at,
+        event_type=event_type,
+        run_id=run_id,
+        account_id=account_id,
+        payload=payload,
+    )
+
+
 def _extract_reason(event: Event) -> str:
     payload: Any = getattr(event, "payload", None)
     if isinstance(payload, dict) and "reason" in payload:
         return str(payload["reason"])
-    data: Any = getattr(event, "data", None)
-    if isinstance(data, dict) and "reason" in data:
-        return str(data["reason"])
     return str(getattr(event, "reason", "Violação de política do bot."))
 
 
@@ -45,7 +64,7 @@ def validate_bot_decision(
 
     if str(tactic) not in allowed_set:
         reason = f"Tática '{tactic}' fora do catálogo permitido."
-        event = create_event(
+        event = _build_bot_event(
             event_type=EventType.GUARDRAIL_BLOCKED,
             run_id=run_id,
             round_number=round_number,
@@ -65,7 +84,7 @@ def validate_bot_decision(
             f"Gasto estimado ({estimated_spend:.2f}) excede budget.attack "
             f"({attack_budget_remaining:.2f})."
         )
-        event = create_event(
+        event = _build_bot_event(
             event_type=EventType.GUARDRAIL_BLOCKED,
             run_id=run_id,
             round_number=round_number,

@@ -10,14 +10,15 @@ from agno.db.sqlite import SqliteDb
 from agno.guardrails import PIIDetectionGuardrail
 
 from agents.agno_adapter import RuleBasedFallbackModel, get_model
-from agents.guardrails import enforce_bot_decision
+from agents.guardrails import _build_bot_event, enforce_bot_decision
 from agents.tactics import (
     BotDecisionPayload,
     LastRoundSummary,
     TacticSpec,
     choose_fallback_decision,
 )
-from models.events import Event, EventType, create_event
+from models.entities import Event
+from models.enums import EventType
 
 
 def _serialize_public_view(public_view: Any) -> dict[str, Any]:
@@ -64,13 +65,20 @@ def build_bot_agent(
     catalog_map = {spec.tactic_id: spec for spec in catalog}
     state: dict[str, BotDecisionPayload] = {}
     resolved_db_file = _resolve_bot_db_file(run_id=run_id, db_file=db_file)
+    event_seq = 0
+
+    def _next_seq() -> int:
+        nonlocal event_seq
+        event_seq += 1
+        return event_seq
 
     def _emit_event(event_type: EventType, payload: dict[str, Any]) -> None:
-        event = create_event(
+        event = _build_bot_event(
             event_type=event_type,
             run_id=run_id,
             round_number=round_number,
             payload=payload,
+            sequence=_next_seq(),
         )
         if on_event:
             on_event(event)
