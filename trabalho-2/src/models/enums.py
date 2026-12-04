@@ -81,6 +81,8 @@ class EventType(StrEnum):
     POLICY_CHANGED = "policy_changed"
     BOT_STRATEGY_CHANGED = "bot_strategy_changed"
     BOT_COST_RECORDED = "bot_cost_recorded"
+    TACTIC_CHOSEN = "tactic_chosen"
+    GUARDRAIL_BLOCKED = "guardrail_blocked"
 
 
 class ContestationStatus(StrEnum):

@@ -1,53 +1,395 @@
+"""Eventos canônicos do caminho PE1 → decisão → PE2 (ADR-005 §5; ADR-011 §2.3).
+
+Fábricas tipadas que anexam eventos ao log append-only do
+``SimulationState``. Todo evento sai com o ``run_id`` da execução, o
+``round_number`` da rodada e o ``account_id`` da conta preenchidos, com
+sequência estritamente crescente (ADR-007); o ``payload`` é opaco e
+imutável, e as projeções decidem, por whitelist, o que expor a bot, motor e
+revisão (ADR-006 §1–§2). Por isso o motivo interno da ``Decision`` nunca
+entra no log — só o resultado público (ADR-006 §5).
+"""
+
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any
+from models.entities import Attempt, Decision, Event, Order, Redemption, SimulationState
+from models.enums import ContestationStatus, EventType, Outcome, TacticId
+
+__all__ = [
+    "account_created",
+    "budget_alert",
+    "coupon_decided",
+    "contestation_opened",
+    "contestation_reviewed",
+    "guardrail_blocked",
+    "order_completed",
+    "rate_limited",
+    "redemption_completed",
+    "tactic_chosen",
+    "verification_completed",
+    "verification_requested",
+]
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+def _append(
+    state: SimulationState,
+    *,
+    event_type: EventType,
+    round_number: int,
+    occurred_at: float,
+    account_id: str,
+    payload: dict[str, object],
+) -> Event:
+    """Cria o evento com identidade completa e anexa ao estado (ADR-005 §2)."""
+
+    event = Event(
+        sequence=len(state.events) + 1,
+        round_number=round_number,
+        occurred_at=occurred_at,
+        event_type=event_type,
+        run_id=state.run_id,
+        account_id=account_id,
+        payload=payload,
+    )
+    return state.record_event(event)
 
 
-@dataclass(frozen=True)
-class TacticChosenEvent:
-    tactic: str
-    volume: int
-    observation_used: str
-    round_number: int = 1
-    rationale: str = ""
-    timestamp: str = field(default_factory=_now_iso)
-    event_type: str = "tactic_chosen"
+def _check_state_and_attempt(state: SimulationState, attempt: Attempt) -> None:
+    """Falha se o estado ou a tentativa não forem do tipo esperado."""
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "event_type": self.event_type,
-            "round_number": self.round_number,
-            "tactic": self.tactic,
-            "volume": self.volume,
-            "observation_used": self.observation_used,
-            "rationale": self.rationale,
-            "timestamp": self.timestamp,
-        }
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    if not isinstance(attempt, Attempt):
+        raise ValueError(f"attempt: esperado Attempt, obtido {type(attempt).__name__}")
 
 
-@dataclass(frozen=True)
-class GuardrailBlockedEvent:
-    reason: str
-    tactic: str | None = None
-    requested_spend: float | None = None
-    budget_limit: float | None = None
-    round_number: int = 1
-    timestamp: str = field(default_factory=_now_iso)
-    event_type: str = "guardrail_blocked"
+def account_created(state: SimulationState, attempt: Attempt) -> Event:
+    """Cadastro concluído (PE1): conta registrada com os sinais apresentados."""
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "event_type": self.event_type,
-            "round_number": self.round_number,
-            "reason": self.reason,
-            "tactic": self.tactic,
-            "requested_spend": self.requested_spend,
-            "budget_limit": self.budget_limit,
-            "timestamp": self.timestamp,
-        }
+    _check_state_and_attempt(state, attempt)
+    return _append(
+        state,
+        event_type=EventType.SIGNUP_COMPLETED,
+        round_number=attempt.round_number,
+        occurred_at=attempt.occurred_at,
+        account_id=attempt.account_id,
+        payload={"attempt_id": attempt.attempt_id, "signals": attempt.signals.as_dict()},
+    )
+
+
+def coupon_decided(
+    state: SimulationState,
+    attempt: Attempt,
+    decision: Decision,
+) -> Event:
+    """Decisão do motor sobre o cupom da tentativa (resultado público)."""
+
+    _check_state_and_attempt(state, attempt)
+    if not isinstance(decision, Decision):
+        raise ValueError(f"decision: esperado Decision, obtido {type(decision).__name__}")
+    return _append(
+        state,
+        event_type=EventType.COUPON_DECIDED,
+        round_number=attempt.round_number,
+        occurred_at=attempt.occurred_at,
+        account_id=attempt.account_id,
+        payload={
+            "attempt_id": attempt.attempt_id,
+            "outcome": decision.outcome.value,
+            "public_message": decision.public_message,
+            "policy_version": decision.policy_version,
+        },
+    )
+
+
+def verification_requested(
+    state: SimulationState,
+    attempt: Attempt,
+    decision: Decision,
+) -> Event:
+    """Verificação extra pedida pelo motor (recusa com semântica própria)."""
+
+    _check_state_and_attempt(state, attempt)
+    if not isinstance(decision, Decision):
+        raise ValueError(f"decision: esperado Decision, obtido {type(decision).__name__}")
+    if decision.outcome is not Outcome.VERIFICATION_REQUIRED:
+        raise ValueError(
+            f"decision: verification_requested exige outcome "
+            f"'verification_required', obtido {decision.outcome.value!r}"
+        )
+    return _append(
+        state,
+        event_type=EventType.VERIFICATION_REQUESTED,
+        round_number=attempt.round_number,
+        occurred_at=attempt.occurred_at,
+        account_id=attempt.account_id,
+        payload={
+            "attempt_id": attempt.attempt_id,
+            "policy_version": decision.policy_version,
+            "verification_level": state.policy.verification.value,
+        },
+    )
+
+
+def verification_completed(
+    state: SimulationState,
+    attempt: Attempt,
+    *,
+    passed: bool,
+    occurred_at: float,
+) -> Event:
+    """Resultado da verificação pedida pelo motor: passou ou não (I-05)."""
+
+    _check_state_and_attempt(state, attempt)
+    if not isinstance(passed, bool):
+        raise ValueError("passed: esperado booleano")
+    return _append(
+        state,
+        event_type=EventType.VERIFICATION_COMPLETED,
+        round_number=attempt.round_number,
+        occurred_at=occurred_at,
+        account_id=attempt.account_id,
+        payload={"attempt_id": attempt.attempt_id, "passed": passed},
+    )
+
+
+def rate_limited(state: SimulationState, attempt: Attempt) -> Event:
+    """Tentativa bloqueada por limite (evento ``limit_triggered``)."""
+
+    _check_state_and_attempt(state, attempt)
+    return _append(
+        state,
+        event_type=EventType.LIMIT_TRIGGERED,
+        round_number=attempt.round_number,
+        occurred_at=attempt.occurred_at,
+        account_id=attempt.account_id,
+        payload={"attempt_id": attempt.attempt_id, "policy_version": state.policy.version},
+    )
+
+
+def budget_alert(
+    state: SimulationState,
+    attempt: Attempt,
+    order: Order,
+    *,
+    remaining_cents: int,
+    requested_discount_cents: int,
+) -> Event:
+    """Orçamento de aquisição insuficiente para concluir o pedido (PE2)."""
+
+    _check_state_and_attempt(state, attempt)
+    if not isinstance(order, Order):
+        raise ValueError(f"order: esperado Order, obtido {type(order).__name__}")
+    if order.account_id != attempt.account_id:
+        raise ValueError(
+            f"order {order.order_id}: conta diverge da tentativa "
+            f"(esperado {attempt.account_id!r}; obtido {order.account_id!r})"
+        )
+    return _append(
+        state,
+        event_type=EventType.BUDGET_ALERT,
+        round_number=attempt.round_number,
+        occurred_at=attempt.occurred_at,
+        account_id=attempt.account_id,
+        payload={
+            "attempt_id": attempt.attempt_id,
+            "order_id": order.order_id,
+            "remaining_cents": remaining_cents,
+            "requested_discount_cents": requested_discount_cents,
+        },
+    )
+
+
+def order_completed(
+    state: SimulationState,
+    attempt: Attempt,
+    order: Order,
+    *,
+    occurred_at: float,
+) -> Event:
+    """Pedido concluído sem resgate do cupom (PE2)."""
+
+    _check_state_and_attempt(state, attempt)
+    if not isinstance(order, Order):
+        raise ValueError(f"order: esperado Order, obtido {type(order).__name__}")
+    if order.account_id != attempt.account_id:
+        raise ValueError(
+            f"order {order.order_id}: conta diverge da tentativa "
+            f"(esperado {attempt.account_id!r}; obtido {order.account_id!r})"
+        )
+    return _append(
+        state,
+        event_type=EventType.ORDER_COMPLETED,
+        round_number=attempt.round_number,
+        occurred_at=occurred_at,
+        account_id=attempt.account_id,
+        payload={
+            "attempt_id": attempt.attempt_id,
+            "order_id": order.order_id,
+            "order_value": order.value,
+            "discount": 0.0,
+        },
+    )
+
+
+def redemption_completed(
+    state: SimulationState,
+    attempt: Attempt,
+    order: Order,
+    redemption: Redemption,
+    *,
+    commission_cents: int,
+    occurred_at: float | None = None,
+) -> Event:
+    """Resgate concluído: desconto debitado e comissão creditada no mesmo evento."""
+
+    _check_state_and_attempt(state, attempt)
+    if not isinstance(order, Order):
+        raise ValueError(f"order: esperado Order, obtido {type(order).__name__}")
+    if not isinstance(redemption, Redemption):
+        raise ValueError(f"redemption: esperado Redemption, obtido {type(redemption).__name__}")
+    if order.account_id != attempt.account_id:
+        raise ValueError(
+            f"order {order.order_id}: conta diverge da tentativa "
+            f"(esperado {attempt.account_id!r}; obtido {order.account_id!r})"
+        )
+    if redemption.order_id != order.order_id:
+        raise ValueError(
+            f"redemption {redemption.redemption_id}: pedido diverge "
+            f"(esperado {order.order_id!r}; obtido {redemption.order_id!r})"
+        )
+    if redemption.round_number != attempt.round_number:
+        raise ValueError(
+            f"redemption {redemption.redemption_id}: rodada diverge da tentativa "
+            f"(esperado {attempt.round_number!r}; obtido {redemption.round_number!r})"
+        )
+    return _append(
+        state,
+        event_type=EventType.REDEMPTION_COMPLETED,
+        round_number=attempt.round_number,
+        occurred_at=attempt.occurred_at if occurred_at is None else occurred_at,
+        account_id=attempt.account_id,
+        payload={
+            "redemption_id": redemption.redemption_id,
+            "attempt_id": attempt.attempt_id,
+            "order_id": order.order_id,
+            "order_value": order.value,
+            "discount": redemption.discount,
+            "commission": commission_cents / 100,
+        },
+    )
+
+
+def contestation_opened(
+    state: SimulationState,
+    attempt: Attempt,
+    reason: str,
+) -> Event:
+    """Contestação aberta no canal da AM3 contra a recusa da tentativa."""
+
+    _check_state_and_attempt(state, attempt)
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("reason: esperado texto não vazio")
+    return _append(
+        state,
+        event_type=EventType.CONTESTATION_OPENED,
+        round_number=attempt.round_number,
+        occurred_at=attempt.occurred_at,
+        account_id=attempt.account_id,
+        payload={
+            "attempt_id": attempt.attempt_id,
+            "reason": reason,
+            "policy_version": state.policy.version,
+        },
+    )
+
+
+def contestation_reviewed(
+    state: SimulationState,
+    attempt: Attempt,
+    status: ContestationStatus,
+) -> Event:
+    """Revisão da contestação concluída (evento ``contestation_resolved``)."""
+
+    _check_state_and_attempt(state, attempt)
+    if not isinstance(status, ContestationStatus):
+        raise ValueError(
+            f"status: esperado ContestationStatus, obtido {status!r}"
+        )
+    return _append(
+        state,
+        event_type=EventType.CONTESTATION_RESOLVED,
+        round_number=attempt.round_number,
+        occurred_at=attempt.occurred_at,
+        account_id=attempt.account_id,
+        payload={
+            "attempt_id": attempt.attempt_id,
+            "status": status.value,
+            "policy_version": state.policy.version,
+        },
+    )
+
+
+def tactic_chosen(
+    state: SimulationState,
+    *,
+    tactic: TacticId | str,
+    volume: int,
+    observation_used: str,
+    rationale: str = "",
+    round_number: int | None = None,
+    occurred_at: float = 0.0,
+    account_id: str = "bot",
+) -> Event:
+    """Registra a escolha de tática e volume do bot na rodada (sem relógio)."""
+
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    tactic_value = tactic.value if isinstance(tactic, TacticId) else str(tactic)
+    target_round = state.current_round if round_number is None else round_number
+    return _append(
+        state,
+        event_type=EventType.TACTIC_CHOSEN,
+        round_number=target_round,
+        occurred_at=occurred_at,
+        account_id=account_id,
+        payload={
+            "tactic": tactic_value,
+            "volume": int(volume),
+            "observation_used": observation_used,
+            "rationale": rationale,
+        },
+    )
+
+
+def guardrail_blocked(
+    state: SimulationState,
+    *,
+    reason: str,
+    tactic: TacticId | str | None = None,
+    requested_spend: float | None = None,
+    budget_limit: float | None = None,
+    round_number: int | None = None,
+    occurred_at: float = 0.0,
+    account_id: str = "bot",
+) -> Event:
+    """Registra bloqueio de decisão do bot pelo guardrail (sem relógio)."""
+
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    tactic_value = (
+        tactic.value if isinstance(tactic, TacticId) else (str(tactic) if tactic is not None else None)
+    )
+    target_round = state.current_round if round_number is None else round_number
+    return _append(
+        state,
+        event_type=EventType.GUARDRAIL_BLOCKED,
+        round_number=target_round,
+        occurred_at=occurred_at,
+        account_id=account_id,
+        payload={
+            "reason": reason,
+            "tactic": tactic_value,
+            "requested_spend": requested_spend,
+            "budget_limit": budget_limit,
+        },
+    )
