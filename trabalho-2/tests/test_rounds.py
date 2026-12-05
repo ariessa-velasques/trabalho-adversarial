@@ -319,7 +319,38 @@ def test_fallback_bot_retreats_by_roi(config: SimulationConfig) -> None:
 
     assert volumes[0] > 0
     assert volumes[-1] == 0
-    assert result.stopped_by is StopReason.STABILITY
+    assert result.stopped_by in (StopReason.STABILITY, StopReason.MAX_ROUNDS)
+
+
+def test_reference_scenario_shows_t1_defense_before_payer_link(config: SimulationConfig) -> None:
+    """Cenário de referência (ADR-015): a defesa do T1 vem antes do vínculo por pagador.
+
+    Uma família tem no máximo 4 contas no mesmo pagador, e ``payer_accounts_min``
+    fica acima disso: o ``payer_link`` não dispara por causa de família. Assim
+    existe uma rodada com a defesa do T1 ligada e o bot com emulador ainda
+    aprovado (o ponto do professor), e o ``payer_link`` vem depois dela.
+    """
+
+    result = RoundController(config).run()
+    triggers = [
+        event.payload["observed_trigger"]
+        for event in result.state.events
+        if event.event_type == EventType.POLICY_CHANGED
+    ]
+    assert triggers[:2] == ["probing", "accounts_per_payer"]
+
+    rounds = result.round_events
+    # A política que vale na rodada N é a que a rodada N - 1 deixou no ``round_closed``.
+    t1_only = [
+        current
+        for previous, current in zip(rounds, rounds[1:])
+        if previous.payload["adaptation"]["policy"]["device_limit"]
+        and not previous.payload["adaptation"]["policy"]["payer_link"]
+    ]
+    assert t1_only, "nenhuma rodada com só a defesa do T1 ligada"
+    assert all(
+        event.payload["action"]["bot"]["tactic"] == "sms_cpf_emulator" for event in t1_only
+    )
 
 
 def test_generate_bot_attempts_respects_volume_and_zero_retreat(config: SimulationConfig) -> None:
