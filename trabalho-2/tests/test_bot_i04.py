@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 import math
 import os
+import re
+
 import pytest
 
 from agents.bot import _resolve_bot_db_file, build_bot_agent, decide_bot_round
@@ -177,9 +180,38 @@ def test_public_view_summary_and_db_isolation_per_run(tmp_path, monkeypatch):
     get_tool = next(t for t in agent.tools if getattr(t, "__name__", "") == "get_round_result")
     data = get_tool()
     assert data["own_approvals"] == 1
-    assert "cpf" not in data
-    assert "label" not in data
+    serialized = json.dumps(data, ensure_ascii=False)
+    assert re.search(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b", serialized) is None
+    assert "payer_id" not in serialized
+    assert "label" not in serialized
+    assert "985.550.868-03" not in serialized
     assert state == {}
+
+
+def test_bot_pii_guardrail_blocks_a_cpf_before_the_model(tmp_path):
+    pytest.importorskip("agno")
+    from agno.exceptions import InputCheckError
+    from agno.run.agent import RunInput
+
+    view = PublicView(
+        round_number=1,
+        own_attempts=(),
+        own_ledger=(),
+        own_spend=0.0,
+        own_approvals=0,
+        attack_budget_left=40.0,
+    )
+    agent, _ = build_bot_agent(
+        public_view_provider=lambda: view,
+        catalog=CATALOG,
+        attack_budget_remaining=40.0,
+        max_cost_per_approval=15.0,
+        coupon_discount=20.0,
+        db_file=str(tmp_path / "bot_guardrail.db"),
+    )
+
+    with pytest.raises(InputCheckError, match="PII detected"):
+        agent.pre_hooks[0].check(RunInput("Não envie este CPF: 123.456.789-09"))
 
 
 @pytest.mark.llm
