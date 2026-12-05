@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "Simulador adversarial do cupom BEMVINDO no PedeJá"
 readme = "README.md"
 authors = [
-    { name = "Ed Ferreira", email = "eduardoodferreiradev@gmail.com" }
+    { name = "Ed Ferreira", email = "eduardoodferreiradev@gmail.com" },
+    { name = "Gui Jaques", email = "guilhermejaquesoficial@outlook.com" }
 ]
 requires-python = ">=3.12,<3.14"
 dependencies = [
