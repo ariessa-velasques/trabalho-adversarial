@@ -2,7 +2,10 @@
 
 ## Status
 
-Aceita — 18/11/2026
+Substituída pela [ADR-016](ADR-016-agentes-agno-conforme-as-aulas.md) — 03/12/2026. O registro abaixo é histórico: o
+motor deixa de ser `Agent` com `PolicyModel` (a decisão por tentativa é regra em `agents/engine.py`), o bot e o
+analista do motor são `Agent` com LLM no modo `llm`, a memória do Agno passa a ser usada e as rodadas viram `Workflow`
++ `Loop`.
 
 ## Contexto
 

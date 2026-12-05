@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from models.enums import Mode, TacticId, VerificationLevel
+from models.enums import MessageMode, Mode, TacticId, VerificationLevel
 
 #: Seções obrigatórias do esquema (ADR-005 §3). ``llm`` e ``outputs`` são opcionais.
 REQUIRED_SECTIONS: tuple[str, ...] = (
@@ -26,13 +26,14 @@ REQUIRED_SECTIONS: tuple[str, ...] = (
     "costs",
     "seeds",
     "modes",
+    "policy",
     "tactics",
     "verification",
 )
 OPTIONAL_SECTIONS: tuple[str, ...] = ("llm", "outputs")
 
 _RUN_MODES: tuple[str, ...] = tuple(mode.value for mode in Mode)
-_DEFENSES: tuple[str, ...] = ("B1", "B2", "redesign")
+_MESSAGE_MODES: tuple[str, ...] = tuple(mode.value for mode in MessageMode)
 _LLM_PROVIDERS: tuple[str, ...] = ("anthropic", "groq")
 _TACTIC_IDS: tuple[str, ...] = tuple(tactic.value for tactic in TacticId)
 
@@ -102,9 +103,30 @@ class Am3Thresholds:
 
 
 @dataclass(frozen=True)
+class AnalystThresholds:
+    """Gatilhos do analista em regras equivalentes ao fallback (I-06; ADR-011 §7).
+
+    - ``payer_accounts_min``: contas num mesmo pagador a partir das quais ele é
+      suspeito (família divide pagamento, então 2–3 contas ainda é legítimo);
+    - ``suspicious_redemptions_high``: resgates da rodada em pagador suspeito
+      que contam como "altos";
+    - ``payer_refusals_min``: recusas por pagador na rodada que contam como
+      "muitas";
+    - ``conversion_drop``: queda da conversão geral, entre rodadas, que conta
+      como "caindo" (fração entre 0 e 1).
+    """
+
+    payer_accounts_min: int
+    suspicious_redemptions_high: int
+    payer_refusals_min: int
+    conversion_drop: float
+
+
+@dataclass(frozen=True)
 class ThresholdsConfig:
     bot: BotThresholds
     am3: Am3Thresholds
+    analyst: AnalystThresholds
 
 
 @dataclass(frozen=True)
@@ -125,14 +147,28 @@ class SeedsConfig:
 
 @dataclass(frozen=True)
 class ModesConfig:
-    """Modos de execução e controles ligados/desligados."""
+    """Modo de execução do bot (``rules`` ou ``llm``)."""
 
     run: str
-    defense: str
-    generic_message: bool
-    attempt_limit_on: bool
-    probing_detection: bool
-    contestation_channel: bool
+
+
+@dataclass(frozen=True)
+class InitialPolicy:
+    """Política da rodada 1, antes de o analista mudar qualquer alavanca (I-06).
+
+    ``message_mode`` aceita ``detailed`` ou ``generic``; a B2 é fixa no recorte
+    AM2 → AM3 (a política não tem B1).
+    """
+
+    message_mode: str
+    device_limit: bool
+    payer_link: bool
+    payer_verification: bool
+
+
+@dataclass(frozen=True)
+class PolicyConfig:
+    initial: InitialPolicy
 
 
 @dataclass(frozen=True)
@@ -198,6 +234,7 @@ class SimulationConfig:
     costs: CostsConfig
     seeds: SeedsConfig
     modes: ModesConfig
+    policy: PolicyConfig
     tactics: TacticsConfig
     verification: VerificationConfig
     llm: LlmConfig
@@ -408,7 +445,7 @@ def _parse_coupon(raw: dict[str, Any], source: Path) -> CouponConfig:
 
 def _parse_thresholds(raw: dict[str, Any], source: Path) -> ThresholdsConfig:
     owner = "thresholds"
-    _reject_unknown(raw, source, owner, ("bot", "am3"))
+    _reject_unknown(raw, source, owner, ("bot", "am3", "analyst"))
     bot_raw = _subsection(raw, "bot", owner, source)
     _reject_unknown(bot_raw, source, f"{owner}.bot", tuple(BotThresholds.__dataclass_fields__))
     bot = BotThresholds(
@@ -433,7 +470,28 @@ def _parse_thresholds(raw: dict[str, Any], source: Path) -> ThresholdsConfig:
             am3_raw, source, f"{owner}.am3", "probing_min_attempts", _positive_int, "inteiro maior que zero"
         ),
     )
-    return ThresholdsConfig(bot=bot, am3=am3)
+    analyst_raw = _subsection(raw, "analyst", owner, source)
+    analyst_owner = f"{owner}.analyst"
+    _reject_unknown(analyst_raw, source, analyst_owner, tuple(AnalystThresholds.__dataclass_fields__))
+    analyst = AnalystThresholds(
+        payer_accounts_min=_expect(
+            analyst_raw, source, analyst_owner, "payer_accounts_min", _positive_int,
+            "inteiro maior que zero",
+        ),
+        suspicious_redemptions_high=_expect(
+            analyst_raw, source, analyst_owner, "suspicious_redemptions_high", _positive_int,
+            "inteiro maior que zero",
+        ),
+        payer_refusals_min=_expect(
+            analyst_raw, source, analyst_owner, "payer_refusals_min", _positive_int,
+            "inteiro maior que zero",
+        ),
+        conversion_drop=_expect(
+            analyst_raw, source, analyst_owner, "conversion_drop", _unit_interval,
+            "fração entre 0 e 1",
+        ),
+    )
+    return ThresholdsConfig(bot=bot, am3=am3, analyst=analyst)
 
 
 def _parse_costs(raw: dict[str, Any], source: Path) -> CostsConfig:
@@ -481,11 +539,27 @@ def _parse_modes(raw: dict[str, Any], source: Path) -> ModesConfig:
     _reject_unknown(raw, source, owner, tuple(ModesConfig.__dataclass_fields__))
     return ModesConfig(
         run=_expect(raw, source, owner, "run", _enum(_RUN_MODES), _enum_desc(_RUN_MODES)),
-        defense=_expect(raw, source, owner, "defense", _enum(_DEFENSES), _enum_desc(_DEFENSES)),
-        generic_message=_expect(raw, source, owner, "generic_message", _is_bool, "booleano"),
-        attempt_limit_on=_expect(raw, source, owner, "attempt_limit_on", _is_bool, "booleano"),
-        probing_detection=_expect(raw, source, owner, "probing_detection", _is_bool, "booleano"),
-        contestation_channel=_expect(raw, source, owner, "contestation_channel", _is_bool, "booleano"),
+    )
+
+
+def _parse_policy(raw: dict[str, Any], source: Path) -> PolicyConfig:
+    owner = "policy"
+    _reject_unknown(raw, source, owner, ("initial",))
+    initial_raw = _subsection(raw, "initial", owner, source)
+    initial_owner = f"{owner}.initial"
+    _reject_unknown(initial_raw, source, initial_owner, tuple(InitialPolicy.__dataclass_fields__))
+    return PolicyConfig(
+        initial=InitialPolicy(
+            message_mode=_expect(
+                initial_raw, source, initial_owner, "message_mode",
+                _enum(_MESSAGE_MODES), _enum_desc(_MESSAGE_MODES),
+            ),
+            device_limit=_expect(initial_raw, source, initial_owner, "device_limit", _is_bool, "booleano"),
+            payer_link=_expect(initial_raw, source, initial_owner, "payer_link", _is_bool, "booleano"),
+            payer_verification=_expect(
+                initial_raw, source, initial_owner, "payer_verification", _is_bool, "booleano"
+            ),
+        )
     )
 
 
@@ -624,6 +698,7 @@ def load_config(path: str | Path) -> SimulationConfig:
         costs=costs,
         seeds=_parse_seeds(_section(raw, "seeds", source), source),
         modes=_parse_modes(_section(raw, "modes", source), source),
+        policy=_parse_policy(_section(raw, "policy", source), source),
         tactics=tactics,
         verification=_parse_verification(_section(raw, "verification", source), source),
         llm=_parse_llm(llm_raw, source),

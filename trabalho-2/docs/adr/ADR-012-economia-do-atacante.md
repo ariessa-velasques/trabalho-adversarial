@@ -3,6 +3,10 @@
 ## Status
 
 Aceita — 20/11/2026 — nova. Detalha a ADR-011 §7 e registra a contribuição do Plano de Tarefas do Grupo 9.
+**Emendada pela [ADR-015](ADR-015-vinculo-por-titular-de-pagamento.md) em 03/12/2026:** o catálogo do §3 passa a
+`sms_cpf` (R$ 5), `sms_cpf_emulator` (R$ 6) e `mule` (R$ 30 no total); o gatilho do §4 vira "trocar de tática antes
+de recuar" e o ROI é medido pela **última rodada** (§2 continua valendo para as métricas acumuladas); gasto com 0
+aprovações é custo infinito ("sem aprovação"). A decisão em aberto sobre R$ 8 × R$ 12 está encerrada.
 
 ## Contexto
 

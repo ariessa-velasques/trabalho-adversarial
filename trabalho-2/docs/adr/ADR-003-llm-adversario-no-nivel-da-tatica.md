@@ -2,7 +2,11 @@
 
 ## Status
 
-Aceita — 18/11/2026
+Aceita — 18/11/2026 — **emendada pela [ADR-016](ADR-016-agentes-agno-conforme-as-aulas.md) em 03/12/2026**: os modos
+passam a `llm` / `rules` (saem `deterministic` / `adversarial_validation`); o LLM é o caminho principal e as regras são
+o fallback offline; o bot tem as ferramentas `get_round_result` e `record_decision` (sai `choose_tactic`) e decide
+tática **e volume**; o catálogo fechado continua valendo, com os ids da [ADR-015](ADR-015-vinculo-por-titular-de-pagamento.md)
+(`sms_cpf`, `sms_cpf_emulator`, `mule`).
 
 ## Contexto
 
