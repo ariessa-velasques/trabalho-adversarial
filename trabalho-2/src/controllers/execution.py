@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Mapping
 
 from agents.bot import BotDecision
@@ -53,8 +54,10 @@ __all__ = [
     "RoundAggregates",
     "RoundExecution",
     "RoundExecutor",
+    "SimulationRunResult",
     "VERIFIED_PUBLIC_MESSAGE",
     "generate_bot_attempts",
+    "run_simulation",
 ]
 
 
@@ -395,3 +398,52 @@ class RoundExecutor:
             bot_spend=round(spend, 2),
             attack_budget_left=round(self.config.budget.attack - total_cost, 2),
         )
+
+
+def run_simulation(
+    config: SimulationConfig, mode: str = "rules", *, run_id: str | None = None
+) -> SimulationRunResult:
+    """Executa o workflow completo e devolve o resultado auditável da simulação.
+
+    A seleção do modo fica explícita aqui: ``rules`` nunca consulta credenciais;
+    ``llm`` exige provedor configurado e chave, deixando a falha clara ao usuário.
+    """
+    from agents.analyst import Analyst, AnalystSession, build_analyst_agent, default_history_db, initial_policy
+    from agents.agno_adapter import get_model
+    from agents.bot import CouponBot
+    from controllers.rounds import RoundController
+    if not isinstance(config, SimulationConfig):
+        raise ValueError("config: esperado SimulationConfig")
+    if mode not in {"llm", "rules"}:
+        raise ValueError("mode: esperado 'llm' ou 'rules'")
+    resolved_run_id = run_id or f"run_{config.hash[:12]}"
+    state = SimulationState(run_id=resolved_run_id, policy=initial_policy(config))
+    bot = CouponBot.from_config(config, state=state, mode=mode)
+    analyst = Analyst(config)
+    if mode == "llm":
+        model = get_model(allow_rule_fallback=False, llm_config=config.llm)
+        session = AnalystSession(
+            thresholds=config.thresholds.analyst,
+            probing_min_attempts=config.thresholds.am3.probing_min_attempts,
+        )
+        db_path = Path("saidas") / "runs" / resolved_run_id / "analyst_memory.db"
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        analyst = Analyst(
+            config,
+            agent=build_analyst_agent(model, session, db=default_history_db(db_path)),
+            session=session,
+            session_id=f"analyst-{resolved_run_id}",
+        )
+    controller = RoundController(config, state=state, bot=bot, analyst=analyst)
+    result = controller.run()
+    return SimulationRunResult(run_id=resolved_run_id, config=config, mode=mode, result=result)
+
+
+@dataclass(frozen=True)
+class SimulationRunResult:
+    """Envelope da execução completa, independente dos artefatos em disco."""
+
+    run_id: str
+    config: SimulationConfig
+    mode: str
+    result: object

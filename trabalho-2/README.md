@@ -19,12 +19,22 @@ demonstração é headless (ADR-013).
 
 ## Executar a demonstração
 
-O CLI headless (`main.py`) volta na I-08. Por enquanto, o caminho executável é a suíte de testes:
+Instale o projeto com `uv sync`. O modo `rules` roda sem chave de API; o modo `llm` usa o provedor e modelo definidos
+em `config/scenarios.json` e exige a chave correspondente no `.env` (`ANTHROPIC_API_KEY` ou `GROQ_API_KEY`).
 
 ```bash
-uv sync
-uv run pytest
+uv run trabalho-2 --rounds 3 --mode rules
+uv run trabalho-2 --rounds 5 --seed 42 --config config/scenarios.json --mode llm
 ```
+
+Opções: `--rounds` (mínimo 3), `--seed`, `--config` e `--mode llm|rules`. Sem opções, são usadas a configuração
+`config/scenarios.json` e o modo `rules`. Configuração inválida encerra com código 2.
+
+Cada execução cria uma pasta exclusiva em `saidas/runs/<run_id>/` contendo `events.jsonl` (registro canônico),
+`metrics.csv`, `attempts.csv`, `redemptions.csv` e `metrics.png`. No modo `llm`, também grava `agno.log` com logs
+dos agentes e do workflow. O terminal apresenta ação, resposta, observação e adaptação de cada rodada. Esses artefatos
+são ignorados pelo Git. Para usar uma execução no vídeo, copie a execução de referência para um local versionado
+dedicado e revise o conteúdo antes de incluí-la.
 
 ### Testes
 
