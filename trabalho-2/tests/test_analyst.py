@@ -548,7 +548,13 @@ def test_tools_return_only_counts_and_propose_policy_goes_through_the_guardrail(
 
     assert get_metrics.__name__ == "get_operational_metrics"
     assert propose.__name__ == "propose_policy"
-    assert re.search(CPF_PATTERN, json.dumps(get_metrics())) is None
+    serialized_metrics = json.dumps(get_metrics(), ensure_ascii=False)
+    assert re.search(CPF_PATTERN, serialized_metrics) is None
+    assert "payer_id" not in serialized_metrics
+    for attempt in state.attempts:
+        assert attempt.signals.cpf not in serialized_metrics
+        assert attempt.signals.payer_id not in serialized_metrics
+        assert attempt.account_id not in serialized_metrics
     answer = propose("detailed", False, True, True, "tentativa", "accounts_per_payer")
     assert answer.startswith("BLOQUEADA (multiple_levers)")
     assert propose("detailed", False, True, False, "ok", "accounts_per_payer").startswith("Proposta aceita")
@@ -615,3 +621,9 @@ def test_the_agno_agent_has_tools_pii_guardrail_and_history(config: SimulationCo
     assert type(guardrail).__name__ == "PIIDetectionGuardrail"
     assert guardrail.pii_patterns["cpf"].search("meu cpf é 123.456.789-09") is not None
     assert guardrail.pii_patterns["cpf"].search("conversão 0.52") is None
+
+    from agno.exceptions import InputCheckError
+    from agno.run.agent import RunInput
+
+    with pytest.raises(InputCheckError, match="PII detected"):
+        guardrail.check(RunInput("Não envie este CPF: 123.456.789-09"))
