@@ -1,92 +1,135 @@
-# PedeJá — laboratório adversarial do cupom `BEMVINDO`
+# PedeJá — simulador adversarial do cupom `BEMVINDO` (Trabalho 2)
 
-Simulador local do resgate do cupom de primeiro pedido do PedeJá, com dois agentes adversariais:
+Protótipo com **dois agentes de objetivos opostos** que jogam de **3 a 5 rodadas conectadas** sobre o resgate do cupom
+`BEMVINDO` (R$ 20 no primeiro pedido acima de R$ 30) do PedeJá:
 
-- **bot caçador de cupons** — A1 (conta única) ou A2 (multicontas), com táticas AM1–AM3;
-- **motor antifraude** — B1 (verificação leve), B2 (verificação rígida) ou o redesenho com os quatro controles da AM3.
+- o **bot caçador de cupons** quer maximizar `20 × resgates − gasto` criando contas com sinais comprados;
+- o **motor antifraude** quer um cupom por pessoa real, sem afastar clientes legítimos.
 
-A execução headless registra o ciclo **ação → resposta → observação → adaptação** em pelo menos três rodadas
-conectadas. As evidências ficam em `saidas/runs/<run_id>/`.
+O recorte é o trecho **AM2 → AM3** do Trabalho 1: o motor já está em verificação rígida (B2), o bot compra sinais (SMS,
+CPF, aparelho emulado) e lê as mensagens de recusa. A cada rodada o ciclo é **ação → resposta → observação →
+adaptação**: o bot escolhe a tática olhando o resultado da rodada anterior, e o analista do motor escolhe a política da
+rodada seguinte olhando as métricas operacionais. Nada é roteirizado: se um gatilho não dispara, a mudança não acontece.
 
-## Stack
+A execução é headless (ADR-013) e as evidências ficam em `saidas/runs/<run_id>/`.
 
-| Camada | Tecnologia | Gerenciador |
-|---|---|---|
-| Simulação | Python 3.12 | `uv` |
+O simulador responde ao **feedback do professor** sobre o T1: o limite por dispositivo não segura um bot que gera um
+aparelho novo por ≈ R$ 5 (ele ainda lucra ≈ R$ 14 por conta); o que segura é **ligar as contas pelo titular do
+pagamento**, porque o emulador multiplica aparelhos, mas não multiplica quem paga
+([ADR-015](docs/adr/ADR-015-vinculo-por-titular-de-pagamento.md)).
 
-`uv` cuida do ambiente Python. Não há dependências JavaScript no projeto: o frontend React foi removido e a
-demonstração é headless (ADR-013).
+## Requisitos
 
-## Executar a demonstração
+- [`uv`](https://docs.astral.sh/uv/getting-started/installation/) (ele instala o Python 3.12 sozinho).
+- Para o modo `llm`: uma chave da **Anthropic** ou da **Groq** (a Groq tem plano gratuito). Sem chave, use o modo
+  `rules`.
 
-Instale o projeto com `uv sync`. O modo `rules` roda sem chave de API; o modo `llm` usa o provedor e modelo definidos
-em `config/scenarios.json` e exige a chave correspondente no `.env` (`ANTHROPIC_API_KEY` ou `GROQ_API_KEY`).
+Não use `pip`, `virtualenv` nem `requirements.txt`: o ambiente é do `uv`.
+
+## Instalar
 
 ```bash
-uv run trabalho-2 --rounds 3 --mode rules
-uv run trabalho-2 --rounds 5 --seed 42 --config config/scenarios.json --mode llm
+git clone https://github.com/ariessa-velasques/trabalho-adversarial.git
+cd trabalho-adversarial/trabalho-2
+uv sync
+cp .env.example .env    # só para o modo llm: preencha ANTHROPIC_API_KEY ou GROQ_API_KEY
 ```
 
-Opções: `--rounds` (mínimo 3), `--seed`, `--config` e `--mode llm|rules`. Sem opções, são usadas a configuração
-`config/scenarios.json` e o modo `rules`. Configuração inválida encerra com código 2.
+O `.env` fica fora do git. A suíte de testes nunca precisa dele.
 
-Cada execução cria uma pasta exclusiva em `saidas/runs/<run_id>/` contendo `events.jsonl` (registro canônico),
-`metrics.csv`, `attempts.csv`, `redemptions.csv` e `metrics.png`. No modo `llm`, também grava `agno.log` com logs
-dos agentes e do workflow. O terminal apresenta ação, resposta, observação e adaptação de cada rodada. Esses artefatos
-são ignorados pelo Git. Para usar uma execução no vídeo, copie a execução de referência para um local versionado
-dedicado e revise o conteúdo antes de incluí-la.
+## Rodar a simulação
 
-### Testes
+```bash
+uv run trabalho-2 --mode rules              # sem chave: políticas em regras, reproduzível
+uv run trabalho-2 --rounds 5 --seed 42 --mode llm   # bot e analista com LLM (precisa do .env)
+```
+
+Opções: `--rounds` (mínimo 3), `--seed`, `--config` (padrão `config/scenarios.json`) e `--mode llm|rules` (padrão
+`rules`). Configuração inválida encerra com código 2.
+
+O terminal mostra, por rodada, o quadro **Ação → Resposta → Observação → Adaptação**, com o gatilho que disparou e o
+valor observado.
+
+## Onde estão as evidências
+
+Cada execução grava em `saidas/runs/<run_id>/` (pasta fora do git):
+
+| Arquivo | Conteúdo |
+|---|---|
+| `events.jsonl` | um evento por linha (tentativa, decisão, resgate, tática escolhida, política mudada, guardrail), com `run_id`, rodada e seed |
+| `agno.log` | só no modo `llm`: log do Agno com prompts, ferramentas chamadas e tokens de cada decisão dos agentes |
+| `metrics.csv` | métricas por rodada (`evaluation.metrics.metrics_rows`) |
+| `attempts.csv`, `redemptions.csv` | tentativas e resgates da execução |
+| `metrics.png` | gráfico: custo por conta aprovada e aprovação do bot por rodada |
+
+A análise dos resultados, com a resposta à pergunta central e ao professor, está em
+[`ANALISE_RESULTADOS.md`](ANALISE_RESULTADOS.md).
+
+## Testes
 
 ```bash
 uv run pytest
 ```
 
-A suíte padrão roda **offline** — 250 testes, sem chamada de rede nem chave de LLM. Testes que usam o LLM externo são
-marcados com `@pytest.mark.llm` e pulados sem chave no ambiente (ADR-009). Não há linter nem CI configurados: não afirme
-que lint ou CI passam.
+A suíte roda **offline**, sem rede e sem chave de LLM (modo `rules`). Testes que usam o LLM são marcados com
+`@pytest.mark.llm` e pulados sem chave (ADR-009). Não há linter nem CI configurados.
 
 ## Configuração
 
-`config/scenarios.json` é a única fonte de parâmetros (ADR-005): rodadas e coorte (`rounds`, com `min = 3` e
-`count = 5` e a conversão base por nível em `base_conversion`), orçamentos separados de plataforma e atacante
-(`budget`), cupom (`coupon`, com desconto e mínimo — não há valores de negócio fixos em `models/`), limiares do bot
-e da AM3 (`thresholds`), custo por tática cobrado por tentativa (`costs`), sementes e fluxos (`seeds`), modos
-(`modes`), catálogo fechado de táticas (`tactics`), taxas da verificação de pagador (`verification`), LLM opcional (`llm`) e arquivos de saída (`outputs`). Nenhum
-segredo entra no JSON — a chave do LLM vai no `.env` (modelo em `.env.example`, com `ANTHROPIC_API_KEY` e
-`GROQ_API_KEY`; a suíte de testes nunca exige as chaves).
+`config/scenarios.json` é a única fonte de parâmetros (ADR-005): rodadas (`rounds.min = 3`, `rounds.count = 5`),
+grupo de clientes legítimos, cupom, custos das táticas (`sms_cpf` R$ 5, `sms_cpf_emulator` R$ 6, `mule` R$ 30), taxas da
+verificação (`verification.legit_pass_rate`, `verification.bot_pass_rate`), sementes e modos. Mudar um custo muda a
+trajetória: por exemplo, com o laranja a R$ 15 o bot volta a lucrar depois do vínculo por pagador (análise, seção 5).
 
-O carregamento é validado em `src/models/config.py`; configuração inválida levanta `ConfigError` nomeando a chave e o
-valor esperado:
+## Arquitetura
 
-```bash
-uv run python -c "from models.config import load_config; load_config('config/scenarios.json')"
-```
+Resumo; o detalhe está em [`docs/arquitetura-agentes.md`](docs/arquitetura-agentes.md).
 
-## Estrutura
+| | Bot caçador de cupons | Motor antifraude |
+|---|---|---|
+| Decide a estratégia | `Agent` do Agno (LLM + ferramentas + memória) | `Agent` **analista** (LLM + ferramentas) |
+| Decide cada tentativa | executor determinístico aplica a tática | regras explícitas (`agents/engine.py`) |
+| Vê | só a `PublicView`: próprias tentativas, respostas públicas e gasto | a `OperationalView`: sinais, decisões e agregados, sem rótulos |
+
+As rodadas são um `Workflow` + `Loop` do Agno (`controllers/rounds.py`). As métricas (`evaluation/metrics.py`) são o
+único código que lê os rótulos de verdade.
 
 ```text
 trabalho-2/
+├── config/scenarios.json      # parâmetros (ADR-005)
 ├── src/
-│   ├── models/               # M — regras, entidades, checkout, cenários
-│   ├── agents/               # bot, motor, revisão, Agno
-│   ├── controllers/          # orquestração das rodadas
-│   └── evaluation/           # avaliador isolado (rótulos e métricas)
-├── config/
-│   └── scenarios.json        # única fonte de parâmetros (ADR-005)
-├── tests/                    # suíte pytest offline (ADR-009)
-└── docs/
-    └── adr/                   # decisões de arquitetura (ADR-001..016)
+│   ├── models/                # entidades, regra do cupom, cenários, checkout, eventos e projeções
+│   ├── agents/                # bot, analista e motor (regras)
+│   ├── controllers/           # Workflow de rodadas, execução e CLI
+│   └── evaluation/            # métricas (único leitor dos rótulos)
+├── tests/                     # pytest offline
+├── docs/
+│   ├── adr/                   # decisões (ADR-001..016)
+│   ├── arquitetura-agentes.md
+│   └── roteiro-video.md
+└── ANALISE_RESULTADOS.md
 ```
 
-## Decisões de arquitetura
+## Decisões e documentação
 
-As decisões estão em [`docs/adr/ADRs.md`](docs/adr/ADRs.md), com mapa de rastreabilidade: ADR-001 (Python/uv/layout),
-ADR-005 (configuração em JSON), ADR-007 (reprodutibilidade), ADR-009 (testes), ADR-012 (economia do atacante) e
-ADR-013 (execução headless).
+- [`docs/Enunciado.md`](docs/Enunciado.md): requisitos e critérios.
+- [`docs/adr/ADRs.md`](docs/adr/ADRs.md): índice das decisões. As principais deste trabalho são a
+  [ADR-015](docs/adr/ADR-015-vinculo-por-titular-de-pagamento.md) (resposta ao feedback) e a
+  [ADR-016](docs/adr/ADR-016-agentes-agno-conforme-as-aulas.md) (agentes conforme as aulas).
+- [`docs/roteiro-video.md`](docs/roteiro-video.md): roteiro da apresentação.
+- [`AGENTS.md`](AGENTS.md): regras de arquitetura e domínio.
 
-## Documentação
+O front React foi removido: a demonstração é headless, pelo terminal e pelos arquivos de `saidas/` (ADR-013).
 
-- [`docs/Enunciado.md`](docs/Enunciado.md) — requisitos e critérios.
-- [`docs/adr/ADRs.md`](docs/adr/ADRs.md) — índice das decisões.
-- [`AGENTS.md`](AGENTS.md) — regras de arquitetura, domínio e execução.
+## Contribuições individuais
+
+Cada parte tem um PR próprio, revisado por outra pessoa antes do merge em `dev`.
+
+| Integrante | Parte | Issues | PRs |
+|---|---|---|---|
+| Eduardo (`ed-dferreira`) | Base do simulador e rodadas (`Workflow` + `Loop`) | I-01 (#26), I-07 (#32) | [#24](https://github.com/ariessa-velasques/trabalho-adversarial/pull/24), [#45](https://github.com/ariessa-velasques/trabalho-adversarial/pull/45) |
+| Mirieli (`mirielii`) | Agente bot caçador de cupons | I-04 (#29) | [#37](https://github.com/ariessa-velasques/trabalho-adversarial/pull/37) |
+| Maria Eduarda (`mariasanchez0`) | Sinais, projeções e motor antifraude | I-03 (#28), I-05 (#30) | [#38](https://github.com/ariessa-velasques/trabalho-adversarial/pull/38), [#39](https://github.com/ariessa-velasques/trabalho-adversarial/pull/39) / [#43](https://github.com/ariessa-velasques/trabalho-adversarial/pull/43) |
+| Vitória (`vitoriapgarcia7`) | Agente analista do motor | I-06 (#31) | [#44](https://github.com/ariessa-velasques/trabalho-adversarial/pull/44) |
+| Guilherme (`Novato320`) | Evidência, CLI e avaliação dos agentes | I-08 (#33), I-09 (#34) | [#48](https://github.com/ariessa-velasques/trabalho-adversarial/pull/48), [#49](https://github.com/ariessa-velasques/trabalho-adversarial/pull/49) |
+| Ariessa (`ariessa-velasques`) | Decisões (ADR-015/016), métricas e análise, README e roteiro | I-02 (#27), I-10 (#35), I-11 (#36) | [#40](https://github.com/ariessa-velasques/trabalho-adversarial/pull/40), [#41](https://github.com/ariessa-velasques/trabalho-adversarial/pull/41), [#42](https://github.com/ariessa-velasques/trabalho-adversarial/pull/42), [#46](https://github.com/ariessa-velasques/trabalho-adversarial/pull/46) |
