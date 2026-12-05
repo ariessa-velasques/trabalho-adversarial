@@ -47,6 +47,8 @@ def _load_effective_config(path: Path, rounds: int | None, seed: int | None):
     try:
         config = load_config(temp_path)
         return config.__class__(**{**config.__dict__, "source_path": str(path)})
+    except ConfigError as exc:
+        raise ConfigError(str(exc).replace(str(temp_path), str(path), 1)) from None
     finally:
         temp_path.unlink(missing_ok=True)
 
