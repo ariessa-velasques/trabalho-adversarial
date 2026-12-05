@@ -1,9 +1,9 @@
 # Análise dos resultados — Trabalho 2 (PedeJá · cupom `BEMVINDO`)
 
-> **Estado deste documento (04/12/2026):** as tabelas abaixo saem da **execução de referência no modo `rules`**
-> (`seed` 42, `config/scenarios.json`), geradas por `evaluation.metrics.render_markdown` a partir do estado da execução,
-> **não escritas à mão** (critério da I-10). Dependem do `Workflow` de rodadas (#45) e do ajuste do limiar de contas
-> por pagador (#46). ⏳ Falta a execução no modo `llm` com o `events.jsonl` e o `agno.log` gravados (I-08).
+> **Execução analisada:** as tabelas abaixo saem da **execução de referência no modo `rules`** (`seed` 42,
+> `config/scenarios.json`), geradas por `evaluation.metrics.render_markdown` a partir do estado da execução, **não
+> escritas à mão** (critério da I-10). O modo `rules` foi escolhido por ser reproduzível sem chave de API; a execução no
+> modo `llm` não foi gravada para esta análise (seção 6).
 
 ## 1. As duas perguntas que esta análise responde
 
@@ -72,7 +72,8 @@ Duas observações que a execução precisa mostrar, e não esconder:
 
 - **Modo:** `rules` (bot, motor e analista em regras; sem LLM, reproduzível). `seed` mestra 42; configuração
   `config/scenarios.json` (hash `7adbd120cace`); `run_id` `run_7adbd120cace`; 5 rodadas, parada por `max_rounds`.
-- **Como reproduzir** (até o comando da I-08 entrar):
+- **Como reproduzir:** `uv run trabalho-2 --mode rules --seed 42` roda as 5 rodadas e grava `events.jsonl`,
+  `metrics.csv` e o gráfico em `saidas/runs/<run_id>/` (I-08). Para imprimir a tabela abaixo direto do estado:
 
   ```bash
   uv run python -c "import sys; sys.path.insert(0, 'src')
@@ -84,9 +85,9 @@ Duas observações que a execução precisa mostrar, e não esconder:
   print(render_markdown(compute_metrics(build_evaluation_view(c.state), c.state.events)))"
   ```
 
-- ⏳ **Modo `llm`:** `uv run trabalho-2 --mode llm --seed 42`, com `saidas/runs/<run_id>/events.jsonl` e `agno.log`
-  (I-08). Provedor e `model_id`: _preencher_. O LLM pode seguir outra trajetória; se seguir, a análise usa a execução
-  gravada e diz onde ela diverge desta.
+- **Modo `llm`:** `uv run trabalho-2 --mode llm --seed 42` (precisa de chave no `.env`; provedor e modelo em
+  `config/scenarios.json`) grava também o `agno.log`. O LLM pode seguir outra trajetória; os números desta análise
+  são os da execução em regras.
 
 ### 4.1 Métricas por rodada
 
@@ -120,8 +121,9 @@ O que a execução evidencia:
    R$ 14 por conta. Sob a B2 o `device_limit` não acrescenta recusa nenhuma (seção 3).
 2. **O `payer_link` vira o jogo** na rodada 4: "sem aprovação".
 3. **O bot reage depois de ler o resultado:** troca de tática na rodada 2 e recua na rodada 5, e o `observation_used`
-   de cada `tactic_chosen` cita a rodada anterior. ⏳ No modo `llm`, o `agno.log` e a `ReliabilityEval` (I-09) mostram
-   que ele chamou `get_round_result` antes de `record_decision`.
+   de cada `tactic_chosen` cita a rodada anterior. No modo `llm`, a `ReliabilityEval` da I-09
+   (`tests/test_agent_reliability.py`, marcada `llm`) verifica que ele chama `get_round_result` antes de
+   `record_decision`, e o `agno.log` registra essa ordem.
 4. **A suavização tem motivo observado:** o `payer_link` recusou 3 tentativas legítimas de famílias na rodada 4, e a
    `payer_verification` as devolve na rodada 5 (2 verificações, 2 aprovadas).
 
@@ -162,8 +164,8 @@ enquanto um pagador real custar mais que o cupom.**
   zera: com a taxa de 0,9, 10 % dos legítimos que caem em verificação falham.
 - **Custos hipotéticos e configuráveis**, como no T1; a `bot_pass_rate` de 0,2 também é hipótese, e o resultado da
   suavização depende dela (seção 3).
-- **LLM não determinístico:** outra execução no modo `llm` pode seguir outra trajetória. A análise usa a execução
-  registrada; a seed fixa e o `agno.log` permitem auditá-la. O modo `rules` é reproduzível.
+- **LLM não determinístico:** uma execução no modo `llm` pode seguir outra trajetória. Por isso a análise usa a
+  execução em regras, que é reproduzível; não gravamos uma execução de referência no modo `llm`.
 - **Escala pequena:** grupo legítimo de 30 clientes e poucas contas do bot por rodada; taxas com poucas tentativas são
   ruidosas.
 - O cenário simplifica famílias: quem divide pagador tem aparelho próprio (ADR-015).
