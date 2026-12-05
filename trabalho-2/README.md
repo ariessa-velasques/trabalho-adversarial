@@ -11,14 +11,12 @@ CPF, aparelho emulado) e lê as mensagens de recusa. A cada rodada o ciclo é **
 adaptação**: o bot escolhe a tática olhando o resultado da rodada anterior, e o analista do motor escolhe a política da
 rodada seguinte olhando as métricas operacionais. Nada é roteirizado: se um gatilho não dispara, a mudança não acontece.
 
+A execução é headless (ADR-013) e as evidências ficam em `saidas/runs/<run_id>/`.
+
 O simulador responde ao **feedback do professor** sobre o T1: o limite por dispositivo não segura um bot que gera um
 aparelho novo por ≈ R$ 5 (ele ainda lucra ≈ R$ 14 por conta); o que segura é **ligar as contas pelo titular do
 pagamento**, porque o emulador multiplica aparelhos, mas não multiplica quem paga
 ([ADR-015](docs/adr/ADR-015-vinculo-por-titular-de-pagamento.md)).
-
-> **Estado em 04/12/2026:** `models/`, o motor (`agents/engine.py`), o bot (`agents/bot.py`) e o analista
-> (`agents/analyst.py`) estão na `dev`; as rodadas (`controllers/rounds.py`, #45) e as métricas
-> (`evaluation/metrics.py`, #41) têm PR. Os itens marcados com ⏳ dependem da evidência e do comando único (I-08).
 
 ## Requisitos
 
@@ -39,29 +37,30 @@ cp .env.example .env    # só para o modo llm: preencha ANTHROPIC_API_KEY ou GRO
 
 O `.env` fica fora do git. A suíte de testes nunca precisa dele.
 
-## Rodar a simulação ⏳
+## Rodar a simulação
 
 ```bash
-uv run trabalho-2 --mode rules    # sem chave: políticas em regras, reproduzível
-uv run trabalho-2 --mode llm      # bot e analista com LLM (precisa do .env)
+uv run trabalho-2 --mode rules              # sem chave: políticas em regras, reproduzível
+uv run trabalho-2 --rounds 5 --seed 42 --mode llm   # bot e analista com LLM (precisa do .env)
 ```
 
-⏳ O console script `trabalho-2` volta na I-08 (`controllers.cli:main`). Opções previstas: `--mode llm|rules`,
-`--seed` e `--config` (padrão `config/scenarios.json`).
+Opções: `--rounds` (mínimo 3), `--seed`, `--config` (padrão `config/scenarios.json`) e `--mode llm|rules` (padrão
+`rules`). Configuração inválida encerra com código 2.
 
 O terminal mostra, por rodada, o quadro **Ação → Resposta → Observação → Adaptação**, com o gatilho que disparou e o
 valor observado.
 
-## Onde estão as evidências ⏳
+## Onde estão as evidências
 
 Cada execução grava em `saidas/runs/<run_id>/` (pasta fora do git):
 
 | Arquivo | Conteúdo |
 |---|---|
 | `events.jsonl` | um evento por linha (tentativa, decisão, resgate, tática escolhida, política mudada, guardrail), com `run_id`, rodada e seed |
-| `agno.log` | log do Agno: prompts, ferramentas chamadas e tokens de cada decisão dos agentes |
+| `agno.log` | só no modo `llm`: log do Agno com prompts, ferramentas chamadas e tokens de cada decisão dos agentes |
 | `metrics.csv` | métricas por rodada (`evaluation.metrics.metrics_rows`) |
-| gráfico | custo por conta aprovada e aprovação do bot por rodada |
+| `attempts.csv`, `redemptions.csv` | tentativas e resgates da execução |
+| `metrics.png` | gráfico: custo por conta aprovada e aprovação do bot por rodada |
 
 A análise dos resultados, com a resposta à pergunta central e ao professor, está em
 [`ANALISE_RESULTADOS.md`](ANALISE_RESULTADOS.md).
@@ -102,8 +101,7 @@ trabalho-2/
 │   ├── models/                # entidades, regra do cupom, cenários, checkout, eventos e projeções
 │   ├── agents/                # bot, analista e motor (regras)
 │   ├── controllers/           # Workflow de rodadas, execução e CLI
-│   ├── evaluation/            # métricas (único leitor dos rótulos)
-│   └── views/                 # front React adiado (ADR-014), fora da demonstração
+│   └── evaluation/            # métricas (único leitor dos rótulos)
 ├── tests/                     # pytest offline
 ├── docs/
 │   ├── adr/                   # decisões (ADR-001..016)
@@ -121,8 +119,7 @@ trabalho-2/
 - [`docs/roteiro-video.md`](docs/roteiro-video.md): roteiro da apresentação.
 - [`AGENTS.md`](AGENTS.md): regras de arquitetura e domínio.
 
-O front React em `src/views/web/` continua versionado, mas está **adiado** (ADR-014): hoje ele mostra dados sintéticos
-fixos e não faz parte da demonstração.
+O front React foi removido: a demonstração é headless, pelo terminal e pelos arquivos de `saidas/` (ADR-013).
 
 ## Contribuições individuais
 
@@ -134,5 +131,5 @@ Cada parte tem um PR próprio, revisado por outra pessoa antes do merge em `dev`
 | Mirieli (`mirielii`) | Agente bot caçador de cupons | I-04 (#29) | [#37](https://github.com/ariessa-velasques/trabalho-adversarial/pull/37) |
 | Maria Eduarda (`mariasanchez0`) | Sinais, projeções e motor antifraude | I-03 (#28), I-05 (#30) | [#38](https://github.com/ariessa-velasques/trabalho-adversarial/pull/38), [#39](https://github.com/ariessa-velasques/trabalho-adversarial/pull/39) / [#43](https://github.com/ariessa-velasques/trabalho-adversarial/pull/43) |
 | Vitória (`vitoriapgarcia7`) | Agente analista do motor | I-06 (#31) | [#44](https://github.com/ariessa-velasques/trabalho-adversarial/pull/44) |
-| Guilherme (`Novato320`) | Evidência, CLI e avaliação dos agentes | I-08 (#33), I-09 (#34) | ⏳ |
+| Guilherme (`Novato320`) | Evidência, CLI e avaliação dos agentes | I-08 (#33), I-09 (#34) | [#48](https://github.com/ariessa-velasques/trabalho-adversarial/pull/48), [#49](https://github.com/ariessa-velasques/trabalho-adversarial/pull/49) |
 | Ariessa (`ariessa-velasques`) | Decisões (ADR-015/016), métricas e análise, README e roteiro | I-02 (#27), I-10 (#35), I-11 (#36) | [#40](https://github.com/ariessa-velasques/trabalho-adversarial/pull/40), [#41](https://github.com/ariessa-velasques/trabalho-adversarial/pull/41), [#42](https://github.com/ariessa-velasques/trabalho-adversarial/pull/42), [#46](https://github.com/ariessa-velasques/trabalho-adversarial/pull/46) |

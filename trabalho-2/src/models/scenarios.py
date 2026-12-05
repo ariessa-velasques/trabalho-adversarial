@@ -827,3 +827,28 @@ def generate_round_scenario(
         population=population,
         ground_truth=ground_truth,
     )
+
+
+def generate_bot_attempts(
+    config: SimulationConfig,
+    *,
+    tactic: TacticId,
+    volume: int,
+    round_number: int,
+    rng: random.Random | None = None,
+) -> tuple[BotPlan, ...]:
+    """Gera apenas os planos de tentativas do bot na rodada (contrato I-03/I-07).
+
+    Com ``volume == 0`` (bot recuado), devolve tupla vazia sem erro.
+    Delega para ``generate_round_scenario`` para manter determinismo e
+    alinhamento de RNG com a coorte legítima da mesma rodada.
+    """
+
+    scenario = generate_round_scenario(
+        config,
+        tactic=tactic,
+        volume=volume,
+        round_number=round_number,
+        rng=rng,
+    )
+    return scenario.population.bot

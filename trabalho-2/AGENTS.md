@@ -25,23 +25,19 @@ serviço externo é o provedor de LLM no modo `llm`, nunca exigido pelos testes.
 - `docs/Trabalho1.md` — §3 (rodadas), §4.5 (AM3), §5 (redesenho) e §6 (arquitetura). **Somente leitura.**
 - `docs/Aula 10+11+12.pdf` — conceitos de Agno. **Somente leitura.**
 - `docs/adr/ADRs.md` e `docs/adr/ADR-001..016` — decisões de arquitetura e tecnologia (a ADR-002 foi substituída pela
-  ADR-016; a ADR-014 está adiada).
+  ADR-016; a ADR-014 foi depreciada em 04/12/2026 com a remoção do frontend).
 
 Se código e documento divergirem, adapte o código e registre a divergência; não edite os documentos somente leitura.
 
 ## 3. Estado atual
 
-- Python **3.12.16**, gerenciado por `uv`; Node 22 e npm 10 para o frontend.
+- Python **3.12.16**, gerenciado por `uv`.
 - Dependências Python: `agno[anthropic,groq,sqlite]==3.1.7` (o extra `sqlite` traz o `sqlalchemy` exigido pelo
-  `SqliteDb`), `pandas>=3.1.1` e `python-dotenv`; dev: `pytest`. O `streamlit` foi removido (ADR-014).
-- Dependências do frontend em `src/views/web/package.json` (React 19, Vite 7, Tailwind CSS 4).
-- `src/` contém os pacotes de topo `models/`, `agents/`, `controllers/`, `views/` e `evaluation/`.
-- As cinco telas estão implementadas em `src/views/web/src/` com dados sintéticos determinísticos; a fonte está
-  isolada atrás de `SimulatorSource`. **Decisão do grupo (I-01): o front e `docs/prototipo_interface/` permanecem
-  versionados** — não foram removidos; a ligação com dados reais fica para depois, e a ADR-014 será marcada como
-  "adiada" na I-02.
-- `src/views/app.py` serve o build estático do front (`uv run python -m views.app`). O console script `trabalho-2`
-  foi **removido na I-01** (dependia do front) e volta na I-08 apontando para o `main.py` do simulador.
+  `SqliteDb`), `pandas>=3.1.1` e `python-dotenv`; dev: `pytest`. O `streamlit` foi removido na ADR-014.
+- `src/` contém os pacotes de topo `models/`, `agents/`, `controllers/` e `evaluation/`.
+- O frontend React (`src/views/web/`), o protótipo `docs/prototipo_interface/` e o servidor `src/views/app.py` foram
+  **removidos em 04/12/2026**; a ADR-014 está depreciada e a demonstração é headless (ADR-013). O CLI (`main.py`)
+  volta na I-08.
 - `models/` (config, entidades, enums, regras do cupom, cenários, eventos, checkout e as projeções
   `PublicView`/`OperationalView`/`EvaluationView` em `models/observations.py`) e `tests/` (250 testes offline) estão
   implementados, assim como o motor antifraude determinístico em `agents/engine.py` (I-05) e o analista do motor em
@@ -59,24 +55,18 @@ Execute sempre a partir de `trabalho-2/`:
 
 ```bash
 uv sync
-npm --prefix src/views/web install
-npm --prefix src/views/web run dev       # Vite com recarga
-npm --prefix src/views/web run typecheck # tsc estrito
-npm --prefix src/views/web run build     # gera src/views/web/dist
-uv run python -m views.app               # serve o build do front em :8501
 uv run pytest                            # suíte offline (250 testes)
 uv build --wheel
 ```
 
-Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o frontend usa `npm` e
-`src/views/web/package.json`. Não adicione dependência JavaScript ao `pyproject.toml` nem dependência Python ao
-`package.json`.
+Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python. Não há dependências JavaScript no
+projeto: o frontend foi removido.
 
 ## 5. Arquitetura
 
-- **MVC simples:** `models/` (M), `views/` (V) e `controllers/` (C).
-- **A demonstração é headless** (terminal + gráfico, ADR-013). O app **React + TypeScript** em `src/views/web/` fica
-  versionado, mas **adiado** (ADR-014): só volta, como experimental, se ler o `events.jsonl` de uma execução real.
+- **MVC simples:** `models/` (M) e `controllers/` (C); a camada de view foi removida junto com o frontend.
+- **A demonstração é headless** (terminal + gráfico, ADR-013). Não há app React nem servidor HTTP versionado; as
+  evidências ficam em `saidas/runs/<run_id>/`.
 - **Camada de agentes (ADR-016):** `agents/bot.py` e o analista do motor são `Agent` do Agno (modelo + ferramentas +
   memória + hooks, decisão estruturada); `agents/engine.py` decide cada tentativa por regras, pela interface
   `decide(attempt, operational_view, policy)`. As rodadas são um `Workflow` + `Loop` em `controllers/rounds.py`. Não
@@ -87,15 +77,12 @@ Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o
 - Direção das dependências:
 
   ```text
-  views  →  controllers  →  models
-                         →  agents  →  models
+  controllers  →  models
+               →  agents  →  models
   evaluation  →  models (somente leitura)
   ```
 
 - **Regra dura:** `agents/` e `models/checkout.py` nunca importam `evaluation/`.
-- A view é passiva: não calcula regra de negócio, não altera estado de domínio e não importa `models/` diretamente.
-  O estado de apresentação (aba, visão, animação, filtros) fica no frontend; o estado da simulação pertence ao
-  controller.
 - O estado de domínio pertence a `controllers/rounds.py`; os agentes recebem observações tipadas e devolvem decisões.
 - **Nomes de código em inglês** (pacotes, módulos, classes, funções, variáveis, eventos, chaves de config e modos).
   **Documentação e IDs do relatório em português.**
@@ -136,7 +123,7 @@ Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o
 3. `models/scenarios.py`, `models/checkout.py`, `models/events.py`, `models/observations.py`.
 4. `agents/`: `tactics.py`, `policies.py`, `agno_adapter.py`, `bot.py`, `engine.py`, `review.py`.
 5. `controllers/rounds.py`, `controllers/execution.py`, `controllers/results.py`.
-6. `views/web/src/` (telas React) e `views/app.py` (servidor do build).
+6. `main.py` (CLI headless, ADR-013).
 7. `evaluation/metrics.py`.
 8. `config/scenarios.json`.
 9. Testes de integração das três rodadas e demo.
@@ -153,19 +140,16 @@ Não use `pip`, virtualenv manual ou `requirements.txt`. `uv` gerencia Python; o
 
 A suíte padrão roda **offline**. Testes que usam LLM são marcados como `llm` e pulados sem chave.
 
-O frontend tem verificação de tipos (`npm --prefix src/views/web run typecheck`) e build. Não há linter ou CI
-configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offline com 250 testes.
+Não há linter ou CI configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offline com 250 testes.
 
 ## 9. Não faça
 
 - Não editar `docs/Enunciado.md`, `docs/Trabalho1.md` ou `docs/Aula 10+11+12.pdf`.
 - Não usar `pip` nem criar `requirements.txt` ou `pedeja-simulador/`.
 - Não commitar `.idea/`, `saidas/` ou `.env`.
-- Não colocar regra de negócio em `views/` nem em `src/views/web/`.
 - Não vazar rótulos, o mapa pessoa↔conta, a estratégia do bot ou seus custos para o motor ou a revisão.
 - Não adicionar chamadas externas ao modo determinístico nem à suíte padrão.
-- Não commitar `node_modules/` nem `src/views/web/dist/`; o build é reproduzido por `npm run build`.
-- Não embutir chave de API no frontend: o navegador nunca recebe a chave do LLM.
+- Não embutir chave de API em código versionado.
 - Não renomear ou reinterpretar os IDs `A1/A2`, `B1/B2`, `P1–P3`, `PE1–PE3`, `AM1–AM3`.
 
 ## 10. Onde olhar
@@ -176,6 +160,6 @@ configurados: **não afirme que lint ou CI passam**. A suíte `pytest` roda offl
 - ADR-007 — reprodutibilidade e replay.
 - ADR-010 — organização MVC.
 - ADR-011 — protocolo da rodada e adaptação.
-- ADR-014 — frontend React/TypeScript (adiada).
+- ADR-013 — execução headless.
 - ADR-015 — resposta ao feedback: vínculo pelo titular do pagamento.
 - ADR-016 — agentes Agno conforme as aulas (substitui a ADR-002).

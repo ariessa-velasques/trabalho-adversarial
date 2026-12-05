@@ -6,7 +6,47 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from models.config import SimulationConfig
 from models.enums import Outcome, TacticId
+
+__all__ = [
+    "DEFAULT_AVOIDS_SIGNALS",
+    "BotDecisionPayload",
+    "LastRoundSummary",
+    "TacticSpec",
+    "build_catalog",
+    "build_last_round_summary_from_public_view",
+    "choose_fallback_decision",
+    "compute_last_round_cost_per_approval",
+    "is_tactic_profitable",
+    "summarize_public_view_for_tool",
+]
+
+
+#: Sinais que cada tática contorna, na ordem do catálogo (ADR-012 §4). O
+#: emulador troca o aparelho e evita a verificação; o laranja também troca
+#: endereço e pagador. A comparação com a resposta pública é por termo, então
+#: "aparelho" precisa estar na lista para a troca acontecer pelo sinal e não
+#: apenas pelo ROI.
+DEFAULT_AVOIDS_SIGNALS: dict[TacticId, tuple[str, ...]] = {
+    TacticId.SMS_CPF: (),
+    TacticId.SMS_CPF_EMULATOR: (
+        "device",
+        "dispositivo",
+        "aparelho",
+        "verification_required",
+    ),
+    TacticId.MULE: (
+        "device",
+        "dispositivo",
+        "aparelho",
+        "address",
+        "endereco",
+        "payer",
+        "pagador",
+        "rate_limited",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -18,6 +58,27 @@ class TacticSpec:
     @property
     def tactic_id(self) -> str:
         return self.name.value if isinstance(self.name, TacticId) else str(self.name)
+
+
+def build_catalog(config: SimulationConfig) -> tuple[TacticSpec, ...]:
+    """Monta o catálogo do bot a partir de ``tactics.catalog`` e ``costs.tactics``.
+
+    A configuração guarda id, nome e descrição; o custo por tentativa vem de
+    ``costs.tactics`` e os sinais contornados de ``DEFAULT_AVOIDS_SIGNALS``.
+    Assim a troca de tática do fallback acontece pelo sinal observado na
+    resposta pública, não só pelo ROI.
+    """
+
+    if not isinstance(config, SimulationConfig):
+        raise ValueError(f"config: esperado SimulationConfig, obtido {type(config).__name__}")
+    return tuple(
+        TacticSpec(
+            name=TacticId(spec.id),
+            unit_cost=float(config.costs.tactics[spec.id]),
+            avoids_signals=DEFAULT_AVOIDS_SIGNALS.get(TacticId(spec.id), ()),
+        )
+        for spec in config.tactics.catalog
+    )
 
 
 @dataclass(frozen=True)

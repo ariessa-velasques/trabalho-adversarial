@@ -4,8 +4,8 @@ Descrição dos agentes nos termos das aulas 10–12 do professor Paulo: **agent
 (prompt de sistema, ferramentas, memória, hooks e guardrails). As decisões estão nas
 [ADR-015](adr/ADR-015-vinculo-por-titular-de-pagamento.md) e [ADR-016](adr/ADR-016-agentes-agno-conforme-as-aulas.md).
 
-> ⏳ Os nomes de arquivo do bot, do analista e das rodadas seguem as issues I-04, I-06 e I-07. Conferir quando os PRs
-> entrarem na `dev`.
+> Arquivos: bot em `agents/bot.py`, analista em `agents/analyst.py`, motor em `agents/engine.py` e rodadas em
+> `controllers/rounds.py`.
 
 ## 1. Uma rodada
 

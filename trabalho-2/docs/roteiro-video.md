@@ -6,8 +6,8 @@ dela (a nota é individual nos 100 pontos). Gravação até **sex 04/12**; monta
 
 **Base de tudo:** uma única **execução de referência**, para as rodadas citadas baterem entre as falas. As rodadas
 abaixo são as da execução no modo `rules` (`seed` 42, `run_id` `run_7adbd120cace`), descrita em
-`ANALISE_RESULTADOS.md` §4. ⏳ Se a execução no modo `llm` (I-08) seguir outra trajetória, trocar as rodadas pelas
-dela; se a chave falhar no dia, usar o modo `rules`.
+`ANALISE_RESULTADOS.md` §4, reproduzível com `uv run trabalho-2 --mode rules --seed 42`. O modo `llm` pode seguir
+outra trajetória; por isso as rodadas citadas são as da execução em regras.
 
 **Duração sugerida:** cerca de 10,5 minutos no total: 1,5 min para cada parte de implementação e 3 min para a
 Ariessa, divididos entre abertura (30 s), análise (1,5 min) e fechamento (1 min).
@@ -42,7 +42,8 @@ Ariessa, divididos entre abertura (30 s), análise (1,5 min) e fechamento (1 min
 > aparelhos, mas não multiplica titulares de pagamento. A defesa só vale enquanto um pagador real custar mais que o
 > cupom: com o laranja a R$ 15, o bot volta a lucrar.
 
-⏳ Se a execução no modo `llm` seguir outra trajetória, conferir os números e as rodadas antes de gravar.
+As rodadas e os números acima são os da execução de referência em regras; se alguém mostrar uma execução no modo
+`llm`, deve dizer que ela pode seguir outra trajetória.
 
 ## Checklist antes de gravar
 

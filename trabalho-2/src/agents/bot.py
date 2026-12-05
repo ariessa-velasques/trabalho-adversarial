@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, dataclass, field, is_dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from agno.agent import Agent
 from agno.db.sqlite import SqliteDb
@@ -15,11 +15,59 @@ from agents.tactics import (
     BotDecisionPayload,
     LastRoundSummary,
     TacticSpec,
+    build_catalog,
+    build_last_round_summary_from_public_view,
     choose_fallback_decision,
     summarize_public_view_for_tool,
 )
+from models.config import SimulationConfig
 from models.entities import Event, SimulationState
+from models.enums import TacticId
 from models.events import tactic_chosen
+from models.observations import PublicView, build_public_view
+
+__all__ = [
+    "BotDecision",
+    "BotPolicy",
+    "CouponBot",
+    "DEFAULT_VOLUME_DIVISOR",
+    "build_bot_agent",
+    "decide_bot_round",
+]
+
+
+#: Divisor do fallback para derivar o volume inicial da coorte configurada.
+DEFAULT_VOLUME_DIVISOR = 6
+
+
+@dataclass(frozen=True)
+class BotDecision:
+    """Decisão do bot para uma rodada: tática, volume e gatilho observado.
+
+    Forma consumida pelo controller/executor; o agente Agno devolve
+    ``BotDecisionPayload`` (com ``rationale``/``observation_used``) e o
+    ``CouponBot`` converte para esta decisão.
+    """
+
+    tactic: TacticId
+    volume: int
+    reason: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.tactic, TacticId):
+            raise ValueError(f"tactic: esperado TacticId, obtido {self.tactic!r}")
+        if not isinstance(self.volume, int) or isinstance(self.volume, bool) or self.volume < 0:
+            raise ValueError("volume: esperado inteiro maior ou igual a zero")
+        if not isinstance(self.reason, str) or not self.reason.strip():
+            raise ValueError("reason: esperado texto não vazio")
+
+
+class BotPolicy(Protocol):
+    """Porta do bot: recebe a ``PublicView`` e devolve a decisão da rodada."""
+
+    def decide(self, view: PublicView) -> BotDecision:
+        """Escolhe a tática e o volume da rodada corrente."""
+        ...
 
 
 def _serialize_public_view(public_view: Any) -> dict[str, Any]:
@@ -238,3 +286,138 @@ def decide_bot_round(
     if "last_decision" not in state:
         raise RuntimeError("O agente não chamou record_decision() na rodada.")
     return state["last_decision"]
+
+# ---------------------------------------------------------------------------
+# Adaptador do controller: Agno + fallback com o estado da execução
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class CouponBot:
+    """Bot padrão do controller: ``Agent`` do Agno com fallback determinístico.
+
+    O agente é montado sob demanda, uma vez por execução, e reaproveitado
+    entre as rodadas (memória/histórico). ``decide`` passa o
+    ``SimulationState`` para ``decide_bot_round``, de modo que o
+    ``tactic_chosen`` entre no log de eventos. O recuo (volume zero) é um
+    patamar: a próxima rodada também recua, mesmo sem tentativas anteriores
+    na ``PublicView``.
+    """
+
+    config: SimulationConfig
+    state: SimulationState
+    initial_volume: int | None = None
+    mode: str = "rules"
+    _catalog: tuple[TacticSpec, ...] = field(init=False, repr=False)
+    _agent: Any | None = field(default=None, init=False, repr=False)
+    _agent_state: dict[str, BotDecisionPayload] = field(default_factory=dict, init=False, repr=False)
+    _last_decision: BotDecision | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.config, SimulationConfig):
+            raise ValueError(
+                f"config: esperado SimulationConfig, obtido {type(self.config).__name__}"
+            )
+        if not isinstance(self.state, SimulationState):
+            raise ValueError(
+                f"state: esperado SimulationState, obtido {type(self.state).__name__}"
+            )
+        if self.mode not in {"llm", "rules"}:
+            raise ValueError("mode: esperado 'llm' ou 'rules'")
+        self._catalog = build_catalog(self.config)
+        if self.initial_volume is None:
+            self.initial_volume = max(
+                1, self.config.rounds.legit_customers // DEFAULT_VOLUME_DIVISOR
+            )
+
+    @classmethod
+    def from_config(
+        cls, config: SimulationConfig, *, state: SimulationState, mode: str = "rules"
+    ) -> CouponBot:
+        """Cria o bot padrão amarrado ao estado da execução."""
+
+        return cls(config=config, state=state, mode=mode)
+
+    # -- porta do controller ------------------------------------------------
+
+    def decide(self, view: PublicView) -> BotDecision:
+        """Decide a rodada; o recuo é mantido como patamar."""
+
+        if not isinstance(view, PublicView):
+            raise ValueError(f"view: esperado PublicView, obtido {type(view).__name__}")
+
+        if self._last_decision is not None and self._last_decision.volume == 0:
+            decision = BotDecision(self._last_decision.tactic, 0, "retreated")
+            tactic_chosen(
+                self.state,
+                tactic=decision.tactic,
+                volume=0,
+                observation_used="Recuo anterior mantido; nenhuma tática compensa o custo.",
+                rationale=decision.reason,
+                round_number=view.round_number,
+            )
+            self._last_decision = decision
+            return decision
+
+        self._ensure_agent()
+        last_round = (
+            build_last_round_summary_from_public_view(
+                view, round_number=view.round_number - 1
+            )
+            if view.round_number > 1
+            else None
+        )
+        payload = decide_bot_round(
+            agent=self._agent,
+            state=self._agent_state,
+            round_number=view.round_number,
+            catalog=self._catalog,
+            used_tactics=[entry.tactic.value for entry in self.state.attack_ledger.entries],
+            last_round=last_round,
+            max_cost_per_approval=self._max_cost_per_approval(),
+            attack_budget_remaining=self._attack_budget_remaining(),
+            coupon_discount=self.config.coupon.discount,
+            max_volume=self._max_volume(),
+            simulation_state=self.state,
+        )
+        decision = BotDecision(
+            tactic=TacticId(payload.tactic),
+            volume=payload.volume,
+            reason=payload.rationale,
+        )
+        self._last_decision = decision
+        return decision
+
+    # -- montagem e limites -------------------------------------------------
+
+    def _ensure_agent(self) -> None:
+        if self._agent is not None:
+            return
+        model = (
+            RuleBasedFallbackModel()
+            if self.mode == "rules"
+            else get_model(allow_rule_fallback=False, llm_config=self.config.llm)
+        )
+        self._agent, self._agent_state = build_bot_agent(
+            public_view_provider=lambda: build_public_view(
+                self.state, attack_budget=self.config.budget.attack
+            ),
+            catalog=self._catalog,
+            attack_budget_remaining=self._attack_budget_remaining(),
+            max_cost_per_approval=self._max_cost_per_approval(),
+            coupon_discount=self.config.coupon.discount,
+            run_id=self.state.run_id,
+            session_id=f"bot-{self.state.run_id}",
+            simulation_state=self.state,
+            model=model,
+        )
+
+    def _attack_budget_remaining(self) -> float:
+        return max(0.0, self.config.budget.attack - self.state.attack_ledger.total_cost())
+
+    def _max_cost_per_approval(self) -> float:
+        bot = self.config.thresholds.bot
+        return bot.retreat_cost_per_approved * (1 - bot.safety_margin)
+
+    def _max_volume(self) -> int:
+        return max(1, int(self.initial_volume or 1))
