@@ -1,9 +1,9 @@
 # Análise dos resultados — Trabalho 2 (PedeJá · cupom `BEMVINDO`)
 
-> **Estado deste documento (03/12/2026):** a estrutura, as definições e a conta esperada (a partir da configuração)
-> estão prontas. As tabelas marcadas com **⏳ execução de referência** só podem ser preenchidas depois que o `Workflow`
-> de rodadas (I-07) e a gravação do `events.jsonl` (I-08) estiverem na `dev`. Elas são geradas por
-> `evaluation.metrics.render_markdown` a partir do `events.jsonl` da execução, **não escritas à mão** (critério da I-10).
+> **Estado deste documento (04/12/2026):** as tabelas abaixo saem da **execução de referência no modo `rules`**
+> (`seed` 42, `config/scenarios.json`), geradas por `evaluation.metrics.render_markdown` a partir do estado da execução,
+> **não escritas à mão** (critério da I-10). Dependem do `Workflow` de rodadas (#45) e do ajuste do limiar de contas
+> por pagador (#46). ⏳ Falta a execução no modo `llm` com o `events.jsonl` e o `agno.log` gravados (I-08).
 
 ## 1. As duas perguntas que esta análise responde
 
@@ -12,17 +12,18 @@
 2. **Pergunta do professor (feedback do T1):** se um emulador gera um dispositivo novo por ≈ R$ 5, o bot ainda lucra
    ≈ R$ 15 por conta mesmo com mensagem genérica e limite por dispositivo. O que segura esse bot?
 
-Resposta curta, que a execução de referência precisa confirmar com números:
+Resposta curta, confirmada pela execução de referência (seção 4):
 
-- **(2)** O limite por dispositivo não muda a conta do bot: com o emulador, nenhum aparelho repete e o custo por conta
-  aprovada fica em ≈ R$ 6, bem abaixo dos R$ 20 do cupom. O que segura é **ligar as contas por quem paga**
-  (`payer_link`): o emulador multiplica dispositivos, mas não multiplica titulares de pagamento. Todas as contas do bot
-  são pagas pelo operador, que não é o dono do CPF vazado da conta; a aprovação cai a zero e o custo por aprovada vira
-  "sem aprovação" (ADR-015).
-- **(1)** Cada mudança de um lado é causada pelo que o outro fez e foi observado: a mensagem detalhada leva o bot ao
-  emulador; a sondagem e a aprovação alta levam o analista à defesa do T1; a defesa do T1 não muda nada, e o padrão
-  "contas novas, mesmo pagador" leva o analista ao `payer_link`; o custo por aprovada acima de R$ 20 leva o bot a
-  trocar de tática ou recuar; o falso positivo em famílias leva o analista à `payer_verification`.
+- **(2)** O limite por dispositivo não muda a conta do bot. Na **rodada 3**, a defesa do T1 (mensagem genérica + limite
+  por aparelho) está ligada e o bot com emulador tem **5 aprovações em 5**, custo por aprovada de **R$ 6,00** e lucro
+  de **R$ 70,00** (R$ 14 por conta). O limite não disparou nenhuma vez (`rate_limited = 0` em todas as rodadas),
+  porque nenhum aparelho repete. O que segura é **ligar as contas por quem paga** (`payer_link`): na **rodada 4**, as
+  5 contas do bot são recusadas por pagador repetido, o custo por aprovada vira **"sem aprovação"** e, na rodada 5, o
+  bot recua (ADR-015).
+- **(1)** Cada mudança de um lado foi causada pelo que o outro fez e foi observado (seção 4.2): a mensagem detalhada
+  levou o bot ao emulador; a sondagem levou o analista à defesa do T1; a defesa do T1 não mudou nada, e os resgates
+  no mesmo pagador levaram o analista ao `payer_link`; "sem aprovação" levou o bot a recuar; as recusas por pagador
+  em famílias e a queda da conversão levaram o analista à `payer_verification`.
 
 ## 2. Como os números são calculados
 
@@ -67,45 +68,91 @@ Duas observações que a execução precisa mostrar, e não esconder:
   R$ 30, enquanto o legítimo passa com 0,9. Se a `bot_pass_rate` fosse maior que 0,3 (R$ 6 ÷ 0,3 = R$ 20), a
   suavização devolveria o lucro ao bot.
 
-## 4. Execução de referência ⏳
+## 4. Execução de referência
 
-- Comando: `uv run trabalho-2 --mode llm --seed 42` (e `--mode rules` para a versão sem chave). ⏳ confirmar flags na I-08.
-- Evidência: `saidas/runs/<run_id>/events.jsonl` e `saidas/runs/<run_id>/agno.log`. ⏳ `run_id`: _preencher_.
-- Modelo usado no modo `llm`: ⏳ _preencher_ (provedor e `model_id` da `get_model()`).
+- **Modo:** `rules` (bot, motor e analista em regras; sem LLM, reproduzível). `seed` mestra 42; configuração
+  `config/scenarios.json` (hash `7adbd120cace`); `run_id` `run_7adbd120cace`; 5 rodadas, parada por `max_rounds`.
+- **Como reproduzir** (até o comando da I-08 entrar):
 
-### 4.1 Métricas por rodada ⏳
+  ```bash
+  uv run python -c "import sys; sys.path.insert(0, 'src')
+  from models.config import load_config
+  from controllers.rounds import RoundController
+  from models.observations import build_evaluation_view
+  from evaluation.metrics import compute_metrics, render_markdown
+  c = RoundController(load_config('config/scenarios.json')); c.run()
+  print(render_markdown(compute_metrics(build_evaluation_view(c.state), c.state.events)))"
+  ```
 
-> Colar aqui a saída de `render_markdown(compute_metrics(view, load_events_jsonl(path)))` da execução de referência.
+- ⏳ **Modo `llm`:** `uv run trabalho-2 --mode llm --seed 42`, com `saidas/runs/<run_id>/events.jsonl` e `agno.log`
+  (I-08). Provedor e `model_id`: _preencher_. O LLM pode seguir outra trajetória; se seguir, a análise usa a execução
+  gravada e diz onde ela diverge desta.
 
-### 4.2 Cadeia causal por rodada ⏳
+### 4.1 Métricas por rodada
 
-Uma linha por rodada, citando o evento do `events.jsonl` (número de sequência) que comprova cada passo.
+| Rodada | Tática do bot | Tentativas | Gasto | Aprovadas | Custo por aprovada | Lucro do bot | Resgates fraudulentos | Falsos positivos | Conversão legítima | Orçamento consumido |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | `sms_cpf` | 5 | R$ 25,00 | 1 | R$ 25,00 | −R$ 5,00 | 1 | 4 | 40 % | R$ 200,00 |
+| 2 | `sms_cpf_emulator` | 5 | R$ 30,00 | 5 | R$ 6,00 | R$ 70,00 | 5 | 3 | 53 % | R$ 320,00 |
+| 3 | `sms_cpf_emulator` | 5 | R$ 30,00 | 5 | R$ 6,00 | R$ 70,00 | 5 | 3 | 57 % | R$ 340,00 |
+| 4 | `sms_cpf_emulator` | 5 | R$ 30,00 | 0 | sem aprovação | −R$ 30,00 | 0 | 6 | 33 % | R$ 140,00 |
+| 5 | recuou (volume 0) | 0 | R$ 0,00 | 0 | — | R$ 0,00 | 0 | 2 | 57 % | R$ 280,00 |
+| **Total** | `sms_cpf`, `sms_cpf_emulator` | 20 | R$ 115,00 | 11 | R$ 10,45 | R$ 105,00 | 11 | 18 | 48 % | R$ 1.280,00 |
+
+O grupo de clientes legítimos tem 30 tentativas por rodada. A conversão legítima inclui o abandono natural do cenário
+(`base_conversion` da B2 = 0,55), não só as recusas do motor.
+
+### 4.2 Cadeia causal por rodada
+
+Os números entre parênteses são a sequência do evento no log da execução.
 
 | Rodada | Ação (bot) | Resposta (motor) | Observação | Adaptação (gatilho e valor observado) |
 |---|---|---|---|---|
-| 1 | ⏳ | ⏳ | ⏳ | ⏳ |
-| 2 | ⏳ | ⏳ | ⏳ | ⏳ |
-| 3 | ⏳ | ⏳ | ⏳ | ⏳ |
-| 4 (se houver) | ⏳ | ⏳ | ⏳ | ⏳ |
-| 5 (se houver) | ⏳ | ⏳ | ⏳ | ⏳ |
+| 1 | `sms_cpf`, volume 5 (#1): rodada inicial, tática mais barata | B2 recusa 4 das 5 contas, todas pelo **aparelho repetido**, com a mensagem detalhada "Este aparelho já foi usado em outra conta." | bot: R$ 25 por aprovada (> R$ 20) e o sinal que o denunciou | analista: nenhum gatilho disparou (só 1 resgate no pagador do operador) |
+| 2 | **troca para `sms_cpf_emulator`**, volume 5 (#86), citando "Rodada 1: gasto=25,00, aprovações=1, sinais=Este aparelho já foi usado…" | aprova as 5 | analista: **sondagem = 5** (limiar 3): contas novas que trocaram só o sinal recusado, mesmo pagador | analista liga a **defesa do T1**: mensagem genérica + `device_limit` (#178), valendo da rodada 3 |
+| 3 | mantém o emulador, volume 5 (#180): "aprovações=5, sinais=nenhum" | **aprova as 5 de novo**; o `device_limit` não dispara (`rate_limited = 0`) | bot: R$ 6 por aprovada, lucro R$ 70 → **a defesa do T1 não mudou a conta** | analista: **resgates suspeitos = 5** no mesmo pagador (limiar 5) → liga o **`payer_link`** (#273), valendo da rodada 4 |
+| 4 | mantém o emulador, volume 5 (#275) | recusa as 5 por **pagador repetido**, com a mensagem genérica "Não foi possível aplicar o cupom a este pedido." | bot: gasto R$ 30, 0 aprovações → **sem aprovação**; analista: 8 recusas por pagador (5 do bot + 3 de famílias) e conversão legítima de 57 % → 33 % | analista liga a **`payer_verification`** (#356), valendo da rodada 5 |
+| 5 | **recua** (volume 0, #358): "aprovações=0"; o laranja (R$ 30) custa mais que o cupom | — | as famílias que dividem pagador vão para verificação e passam (2 de 2) | fim por `max_rounds` (#442) |
 
-O que esta tabela precisa evidenciar:
+O que a execução evidencia:
 
-1. a rodada em que a **defesa do T1 está ligada e o bot com emulador ainda lucra** (custo por aprovada ≈ R$ 6, lucro
-   ≈ R$ 14 por conta);
-2. a rodada em que o **`payer_link` vira o jogo** (custo por aprovada acima de R$ 20 ou "sem aprovação");
-3. a reação do bot (troca de tática ou recuo = volume 0) **depois** de ler o resultado — o `agno.log` e a
-   `ReliabilityEval` (I-09) mostram que ele chamou `get_round_result` antes de decidir;
-4. se algum gatilho **não** disparou, isso também é resultado e deve aparecer aqui.
+1. **A defesa do T1 está ligada e o bot com emulador ainda lucra** na rodada 3: custo por aprovada de R$ 6,00, lucro de
+   R$ 14 por conta. Sob a B2 o `device_limit` não acrescenta recusa nenhuma (seção 3).
+2. **O `payer_link` vira o jogo** na rodada 4: "sem aprovação".
+3. **O bot reage depois de ler o resultado:** troca de tática na rodada 2 e recua na rodada 5, e o `observation_used`
+   de cada `tactic_chosen` cita a rodada anterior. ⏳ No modo `llm`, o `agno.log` e a `ReliabilityEval` (I-09) mostram
+   que ele chamou `get_round_result` antes de `record_decision`.
+4. **A suavização tem motivo observado:** o `payer_link` recusou 3 tentativas legítimas de famílias na rodada 4, e a
+   `payer_verification` as devolve na rodada 5 (2 verificações, 2 aprovadas).
 
-## 5. Execução alternativa: laranja a R$ 15 ⏳
+### 4.3 Uma correção feita por causa desta execução
 
-Mesma seed e mesma configuração, só com `costs.tactics.mule = 15.0`.
+Na primeira execução, o analista ligava o `payer_link` **já na rodada 1**. Com `payer_accounts_min = 4`, uma família
+legítima com 4 contas no mesmo pagador contava como "pagador suspeito": 4 dos 5 resgates suspeitos daquela rodada eram
+dela. Com isso, a defesa do T1 nunca era testada sozinha. Como o gerador de cenários limita famílias a 4 pessoas, o
+limiar passou para **5** (#46), com um teste que garante a ordem defesa do T1 → `payer_link` no cenário de referência.
+É um exemplo do falso positivo previsto na ADR-015: **um limiar de vínculo por pagador baixo demais pune famílias**.
 
-> Colar aqui a tabela da execução alternativa (`run_id`: ⏳).
+### 4.4 Falsos positivos
 
-Leitura esperada: depois do `payer_link`, o bot passa ao laranja e volta a lucrar ≈ R$ 5 por conta. **A defesa por
-pagador só funciona enquanto conseguir um pagador real custar mais que o cupom.**
+Os falsos positivos de 2 a 4 por rodada vêm da **B2** (aparelho compartilhado em repúblicas; pressuposto P3 do T1), e
+não das alavancas novas. A exceção é a rodada 4, com 3 recusas a mais por pagador em famílias, corrigidas pela
+`payer_verification` na rodada 5.
+
+## 5. Execução alternativa: laranja a R$ 15
+
+Mesma seed e mesma configuração, só com `costs.tactics.mule = 15.0` (`run_id` `run_06493939ae02`). As rodadas 1 a 4
+são idênticas; muda só a rodada 5:
+
+| Rodada | Tática do bot | Tentativas | Gasto | Aprovadas | Custo por aprovada | Lucro do bot | Resgates fraudulentos | Falsos positivos | Conversão legítima | Orçamento consumido |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | `sms_cpf_emulator` | 5 | R$ 30,00 | 0 | sem aprovação | −R$ 30,00 | 0 | 6 | 33 % | R$ 140,00 |
+| 5 | `mule` | 5 | R$ 75,00 | 5 | R$ 15,00 | R$ 25,00 | 5 | 2 | 60 % | R$ 400,00 |
+| **Total** | `sms_cpf`, `sms_cpf_emulator`, `mule` | 25 | R$ 190,00 | 16 | R$ 11,88 | R$ 130,00 | 16 | 18 | 49 % | R$ 1.400,00 |
+
+Depois do `payer_link`, o bot **troca para o laranja em vez de recuar** (troca antes de recuar, ADR-015 item 5) e volta
+a lucrar **R$ 5 por conta**: o laranja tem `cpf = payer_id`, então passa no vínculo. **A defesa por pagador só funciona
+enquanto um pagador real custar mais que o cupom.**
 
 ## 6. Limitações
 
@@ -117,7 +164,7 @@ pagador só funciona enquanto conseguir um pagador real custar mais que o cupom.
   suavização depende dela (seção 3).
 - **LLM não determinístico:** outra execução no modo `llm` pode seguir outra trajetória. A análise usa a execução
   registrada; a seed fixa e o `agno.log` permitem auditá-la. O modo `rules` é reproduzível.
-- **Escala pequena:** coorte legítima de 30 clientes e poucas contas do bot por rodada; taxas com poucas tentativas são
+- **Escala pequena:** grupo legítimo de 30 clientes e poucas contas do bot por rodada; taxas com poucas tentativas são
   ruidosas.
 - O cenário simplifica famílias: quem divide pagador tem aparelho próprio (ADR-015).
 
