@@ -24,12 +24,12 @@ def _llm_model():
     """Escolhe um provedor com chave configurada e pula sem credenciais."""
 
     if os.getenv("GROQ_API_KEY"):
-        provider = "groq"
+        llm_config = {"provider": "groq", "model": "openai/gpt-oss-20b"}
     elif os.getenv("ANTHROPIC_API_KEY"):
-        provider = "anthropic"
+        llm_config = {"provider": "anthropic"}
     else:
         pytest.skip("Configure GROQ_API_KEY ou ANTHROPIC_API_KEY para os testes LLM")
-    return get_model(llm_config={"provider": provider})
+    return get_model(llm_config=llm_config)
 
 
 def _tool_names(run_output) -> list[str]:
