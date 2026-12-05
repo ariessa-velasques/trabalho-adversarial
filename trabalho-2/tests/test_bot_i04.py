@@ -217,17 +217,23 @@ def test_groq_tool_call_and_decision(tmp_path):
         db_file=str(tmp_path / "bot_llm.db"),
         session_id="groq-test",
     )
-    decision = decide_bot_round(
-        agent=agent,
-        state=state,
-        round_number=2,
-        catalog=CATALOG,
-        used_tactics=[TacticId.SMS_CPF.value],
-        last_round=LastRoundSummary(tactic=TacticId.SMS_CPF.value, spent=5.0, approvals=1),
-        max_cost_per_approval=15.0,
-        attack_budget_remaining=45.0,
-        coupon_discount=20.0,
-        max_volume=10,
-    )
+    try:
+        decision = decide_bot_round(
+            agent=agent,
+            state=state,
+            round_number=2,
+            catalog=CATALOG,
+            used_tactics=[TacticId.SMS_CPF.value],
+            last_round=LastRoundSummary(tactic=TacticId.SMS_CPF.value, spent=5.0, approvals=1),
+            max_cost_per_approval=15.0,
+            attack_budget_remaining=45.0,
+            coupon_discount=20.0,
+            max_volume=10,
+        )
+    except Exception as exc:
+        msg = str(exc).lower()
+        if "429" in msg or "rate limit" in msg or "rate_limit" in msg or "too many requests" in msg:
+            pytest.skip(f"Groq rate limit atingido: {exc}")
+        raise
     assert decision.tactic in {c.tactic_id for c in CATALOG}
     assert decision.observation_used.strip() != ""

@@ -307,6 +307,7 @@ class CouponBot:
     config: SimulationConfig
     state: SimulationState
     initial_volume: int | None = None
+    mode: str = "rules"
     _catalog: tuple[TacticSpec, ...] = field(init=False, repr=False)
     _agent: Any | None = field(default=None, init=False, repr=False)
     _agent_state: dict[str, BotDecisionPayload] = field(default_factory=dict, init=False, repr=False)
@@ -321,6 +322,8 @@ class CouponBot:
             raise ValueError(
                 f"state: esperado SimulationState, obtido {type(self.state).__name__}"
             )
+        if self.mode not in {"llm", "rules"}:
+            raise ValueError("mode: esperado 'llm' ou 'rules'")
         self._catalog = build_catalog(self.config)
         if self.initial_volume is None:
             self.initial_volume = max(
@@ -329,11 +332,11 @@ class CouponBot:
 
     @classmethod
     def from_config(
-        cls, config: SimulationConfig, *, state: SimulationState
+        cls, config: SimulationConfig, *, state: SimulationState, mode: str = "rules"
     ) -> CouponBot:
         """Cria o bot padrão amarrado ao estado da execução."""
 
-        return cls(config=config, state=state)
+        return cls(config=config, state=state, mode=mode)
 
     # -- porta do controller ------------------------------------------------
 
@@ -390,6 +393,11 @@ class CouponBot:
     def _ensure_agent(self) -> None:
         if self._agent is not None:
             return
+        model = (
+            RuleBasedFallbackModel()
+            if self.mode == "rules"
+            else get_model(allow_rule_fallback=False, llm_config=self.config.llm)
+        )
         self._agent, self._agent_state = build_bot_agent(
             public_view_provider=lambda: build_public_view(
                 self.state, attack_budget=self.config.budget.attack
@@ -401,6 +409,7 @@ class CouponBot:
             run_id=self.state.run_id,
             session_id=f"bot-{self.state.run_id}",
             simulation_state=self.state,
+            model=model,
         )
 
     def _attack_budget_remaining(self) -> float:

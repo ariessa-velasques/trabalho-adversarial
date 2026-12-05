@@ -4,16 +4,20 @@ version = "0.1.0"
 description = "Simulador adversarial do cupom BEMVINDO no PedeJá"
 readme = "README.md"
 authors = [
-    { name = "Ed Ferreira", email = "eduardoodferreiradev@gmail.com" }
+    { name = "Ed Ferreira", email = "eduardoodferreiradev@gmail.com" },
+    { name = "Gui Jaques", email = "guilhermejaquesoficial@outlook.com" }
 ]
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.14"
 dependencies = [
     "agno[anthropic,groq,sqlite]==3.1.7",
     "pandas>=3.1.1",
     "python-dotenv>=1.0.0",
+    "matplotlib>=3.10.0",
 ]
 
-# Sem console script por ora: o CLI headless (`main.py`, ADR-013) volta na I-08.
+[project.scripts]
+trabalho-2 = "controllers.cli:main"
+
 # O frontend React foi removido; a demonstração é headless.
 
 [tool.uv.build-backend]
