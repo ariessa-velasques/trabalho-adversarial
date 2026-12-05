@@ -78,6 +78,7 @@ class EventType(StrEnum):
     BUDGET_ALERT = "budget_alert"
     CONTESTATION_OPENED = "contestation_opened"
     CONTESTATION_RESOLVED = "contestation_resolved"
+    ROUND_CLOSED = "round_closed"
     POLICY_CHANGED = "policy_changed"
     GUARDRAIL_BLOCKED = "guardrail_blocked"
     BOT_STRATEGY_CHANGED = "bot_strategy_changed"

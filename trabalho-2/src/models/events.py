@@ -20,6 +20,7 @@ Trabalho 1 §6.3) — divergência de nomenclatura registrada conforme AGENTS.md
 - ``rate_limited``           → ``limit_triggered`` (o resultado público
   permanece ``rate_limited`` no vocabulário fechado de ``Outcome``, ADR-011 §4);
 - ``redemption_completed``   → ``redemption_completed``;
+- ``round_closed``           → ``round_closed`` (fechamento do controller);
 - ``contestation_opened``    → ``contestation_opened``;
 - ``contestation_reviewed``  → ``contestation_resolved``.
 
@@ -55,10 +56,16 @@ __all__ = [
     "policy_snapshot",
     "rate_limited",
     "redemption_completed",
+    "round_closed",
     "tactic_chosen",
     "verification_completed",
     "verification_requested",
 ]
+
+
+# ---------------------------------------------------------------------------
+# Anexação ao log append-only (única porta de escrita de eventos)
+# ---------------------------------------------------------------------------
 
 
 def _append(
@@ -67,7 +74,7 @@ def _append(
     event_type: EventType,
     round_number: int,
     occurred_at: float,
-    account_id: str,
+    account_id: str | None,
     payload: dict[str, object],
 ) -> Event:
     """Cria o evento com identidade completa e anexa ao estado (ADR-005 §2)."""
@@ -93,8 +100,17 @@ def _check_state_and_attempt(state: SimulationState, attempt: Attempt) -> None:
         raise ValueError(f"attempt: esperado Attempt, obtido {type(attempt).__name__}")
 
 
+# ---------------------------------------------------------------------------
+# PE1: cadastro
+# ---------------------------------------------------------------------------
+
+
 def account_created(state: SimulationState, attempt: Attempt) -> Event:
-    """Cadastro concluído (PE1): conta registrada com os sinais apresentados."""
+    """Cadastro concluído (PE1): conta registrada com os sinais apresentados.
+
+    Os sinais saem na ordem canônica de ``SIGNAL_KINDS`` para o log ser
+    determinístico (ADR-007 §6).
+    """
 
     _check_state_and_attempt(state, attempt)
     return _append(
@@ -107,12 +123,21 @@ def account_created(state: SimulationState, attempt: Attempt) -> Event:
     )
 
 
+# ---------------------------------------------------------------------------
+# Decisão do motor sobre a tentativa
+# ---------------------------------------------------------------------------
+
+
 def coupon_decided(
     state: SimulationState,
     attempt: Attempt,
     decision: Decision,
 ) -> Event:
-    """Decisão do motor sobre o cupom da tentativa (resultado público)."""
+    """Decisão do motor sobre o cupom da tentativa (resultado público).
+
+    O motivo interno da ``Decision`` fica de fora do log: as projeções
+    expõem só ``outcome`` e ``public_message`` (ADR-006 §5).
+    """
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(decision, Decision):
@@ -168,10 +193,12 @@ def verification_completed(
     passed: bool,
     occurred_at: float,
 ) -> Event:
-    """Resultado da verificação pedida pelo motor: passou ou não (I-05).
+    """Resultado da verificação pedida pelo motor (PE1 → PE2; I-05).
 
-    O sorteio é do lado do cliente (executor, com o RNG do ator); o evento só
-    registra o resultado. ``occurred_at`` é o instante simulado da conclusão.
+    O executor sorteia o resultado com o RNG do ator e registra aqui. O
+    evento diz apenas se a verificação passou; a decisão pública resultante
+    continua sendo anexada por ``coupon_decided``. ``occurred_at`` é o
+    instante simulado da conclusão.
     """
 
     _check_state_and_attempt(state, attempt)
@@ -188,7 +215,11 @@ def verification_completed(
 
 
 def rate_limited(state: SimulationState, attempt: Attempt) -> Event:
-    """Tentativa bloqueada por limite (evento ``limit_triggered``)."""
+    """Tentativa bloqueada por limite (evento ``limit_triggered``).
+
+    O resultado público permanece ``rate_limited`` no vocabulário fechado
+    (ADR-011 §4); os detalhes do limite pertencem à política vigente.
+    """
 
     _check_state_and_attempt(state, attempt)
     return _append(
@@ -209,7 +240,11 @@ def budget_alert(
     remaining_cents: int,
     requested_discount_cents: int,
 ) -> Event:
-    """Orçamento de aquisição insuficiente para concluir o pedido (PE2)."""
+    """Orçamento de aquisição insuficiente para concluir o pedido (PE2).
+
+    Evento operacional do motor: expõe o reste e o desconto pedidos — o bot
+    nunca o recebe (ADR-006 §1). Valores em centavos, exatos.
+    """
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(order, Order):
@@ -234,6 +269,11 @@ def budget_alert(
     )
 
 
+# ---------------------------------------------------------------------------
+# PE2: conclusão do pedido e resgate
+# ---------------------------------------------------------------------------
+
+
 def order_completed(
     state: SimulationState,
     attempt: Attempt,
@@ -241,7 +281,14 @@ def order_completed(
     *,
     occurred_at: float,
 ) -> Event:
-    """Pedido concluído sem resgate do cupom (PE2)."""
+    """Pedido concluído sem resgate do cupom (PE2).
+
+    Registra a primeira compra de valor até o mínimo do cupom: o pedido é
+    concluído **sem desconto** e a conta perde a elegibilidade para sempre —
+    o cupom vale só para a primeira compra (decisão do grupo, plano revisado
+    §11). Nada é debitado do orçamento e não há ``redemption_completed``;
+    este evento é o registro auditável da conclusão.
+    """
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(order, Order):
@@ -275,7 +322,13 @@ def redemption_completed(
     commission_cents: int,
     occurred_at: float | None = None,
 ) -> Event:
-    """Resgate concluído: desconto debitado e comissão creditada no mesmo evento."""
+    """Resgate concluído: desconto debitado e comissão creditada no mesmo evento.
+
+    ``commission_cents`` é a comissão da plataforma sobre o pedido (fração
+    configurada em ``config.coupon.commission_rate``), calculada e debitada
+    pelo checkout — aqui ela só é registrada, uma única vez, no mesmo evento
+    do resgate (AGENTS.md §6).
+    """
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(order, Order):
@@ -314,6 +367,44 @@ def redemption_completed(
     )
 
 
+# ---------------------------------------------------------------------------
+# Fechamento da rodada (controller / Workflow)
+# ---------------------------------------------------------------------------
+
+
+def round_closed(
+    state: SimulationState,
+    *,
+    round_number: int,
+    occurred_at: float,
+    payload: dict[str, object],
+) -> Event:
+    """Fecha a rodada com a cadeia ação → resposta → observação → adaptação.
+
+    Evento de escopo da execução (sem conta): o controller grava a decisão
+    do bot, o resultado do checkout, a observação do analista e a adaptação
+    aplicada para a rodada seguinte. ``stable`` e ``stop_reason`` dizem se o
+    ``Loop`` do Agno vai parar por estabilidade ou por atingir o máximo de
+    rodadas.
+    """
+
+    if not isinstance(state, SimulationState):
+        raise ValueError(f"state: esperado SimulationState, obtido {type(state).__name__}")
+    return _append(
+        state,
+        event_type=EventType.ROUND_CLOSED,
+        round_number=round_number,
+        occurred_at=occurred_at,
+        account_id=None,
+        payload=payload,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Canal de contestação da AM3
+# ---------------------------------------------------------------------------
+
+
 def contestation_opened(
     state: SimulationState,
     attempt: Attempt,
@@ -343,7 +434,11 @@ def contestation_reviewed(
     attempt: Attempt,
     status: ContestationStatus,
 ) -> Event:
-    """Revisão da contestação concluída (evento ``contestation_resolved``)."""
+    """Revisão da contestação concluída (evento ``contestation_resolved``).
+
+    Reverter não é aprovar automaticamente: o checkout reavalia primeira
+    compra, valor e orçamento em uma decisão nova (Trabalho 1 §6.2).
+    """
 
     _check_state_and_attempt(state, attempt)
     if not isinstance(status, ContestationStatus):

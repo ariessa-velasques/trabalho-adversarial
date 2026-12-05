@@ -81,7 +81,7 @@ flowchart LR
 | AgentOS | opcional | só se alguém quiser mostrar os traces no vídeo |
 | Skills | opcional | o cálculo de ROI já é função; uma skill `taticas-de-ataque` é melhoria |
 | Aprovação humana (`requires_confirmation`) | não usamos | o canal de contestação completo ficou fora do recorte |
-| Front React (ADR-014) | **adiado** | dados mockados podem parecer roteiro; a demonstração é terminal + gráfico (plano §9.1) |
+| Front React (ADR-014) | **removido** | dados mockados podiam parecer roteiro; a demonstração é terminal + gráfico (plano §9.1) |
 
 ## Consequências
 
