@@ -1,0 +1,1978 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>PedeJá · Trabalho 2 — Apresentação</title>
+<style>
+  :root {
+    --orange-50: #FFF7ED;
+    --orange-100: #FFEDD5;
+    --orange-200: #FED7AA;
+    --orange-300: #FDBA74;
+    --orange-400: #FB923C;
+    --orange-500: #F97316;
+    --orange-600: #EA580C;
+    --orange-700: #C2410C;
+    --orange-800: #9A3412;
+    --orange-900: #7C2D12;
+    --ink: #1C1917;
+    --muted: #78716C;
+    --soft: #A8A29E;
+    --line: #E7E5E4;
+    --paper: #FFFBF7;
+    --white: #FFFFFF;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --radius: 22px;
+    --shadow: 0 18px 50px rgba(124, 45, 18, .09);
+    --shadow-sm: 0 10px 24px rgba(124, 45, 18, .06);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; }
+  html { scroll-behavior: smooth; background: var(--paper); }
+
+  /* Correção do fundo cinza em tela cheia: o navegador pinta um ::backdrop
+     preto atrás do elemento em fullscreen. Damos a ele (e ao próprio <html>)
+     um fundo opaco, para que as camadas semitransparentes não escureçam. */
+  :root:fullscreen,
+  :root:-webkit-full-screen,
+  :fullscreen,
+  :-webkit-full-screen {
+    background: var(--paper);
+  }
+  ::backdrop { background: var(--paper); }
+  :fullscreen::backdrop,
+  :-webkit-full-screen::backdrop { background: var(--paper); }
+
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    color: var(--ink);
+    background: var(--paper);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(900px 520px at 88% -12%, rgba(249, 115, 22, .16), transparent 62%),
+      radial-gradient(760px 460px at -12% 112%, rgba(249, 115, 22, .11), transparent 62%),
+      linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 251, 247, .2));
+  }
+  ::selection { background: var(--orange-200); color: var(--orange-900); }
+  button { font: inherit; }
+  a { color: var(--orange-700); }
+
+  .skip-link {
+    position: fixed;
+    left: 16px;
+    top: -80px;
+    z-index: 100;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--orange-700);
+    color: white;
+    text-decoration: none;
+    font-weight: 700;
+    transition: top .2s ease;
+  }
+  .skip-link:focus { top: 16px; }
+
+  .app {
+    position: relative;
+    z-index: 1;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--paper);
+  }
+
+  /* ---------- Top bar ---------- */
+  .topbar {
+    flex: 0 0 auto;
+    height: 74px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 40px;
+    border-bottom: 1px solid rgba(231, 229, 228, .85);
+    background: rgba(255, 255, 255, .74);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    text-decoration: none;
+    color: inherit;
+  }
+  .brand-mark {
+    width: 38px;
+    height: 38px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    border-radius: 13px;
+    color: white;
+    background: linear-gradient(135deg, var(--orange-500), var(--orange-700));
+    box-shadow: 0 8px 20px rgba(234, 88, 12, .28);
+  }
+  .brand-mark svg { width: 21px; height: 21px; }
+  .brand-text { min-width: 0; line-height: 1.1; }
+  .brand-name { display: block; font-size: 15px; font-weight: 850; letter-spacing: -.02em; }
+
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  :-webkit-full-screen .top-actions,
+  :fullscreen .top-actions { display: none; }
+  :-webkit-full-screen .notes-panel,
+  :fullscreen .notes-panel { display: none; }
+  .tool-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .86);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 750;
+    cursor: pointer;
+    transition: background .18s ease, border-color .18s ease, transform .18s ease;
+  }
+  .tool-btn:hover { background: var(--orange-50); border-color: var(--orange-200); }
+  .tool-btn:active { transform: translateY(1px); }
+  .tool-btn:disabled { opacity: .38; cursor: not-allowed; transform: none; background: white; border-color: var(--line); }
+  .tool-btn[aria-pressed="true"] {
+    background: var(--orange-600);
+    border-color: var(--orange-600);
+    color: white;
+  }
+  .tool-btn .kbd {
+    display: inline-grid;
+    place-items: center;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 4px;
+    border-radius: 6px;
+    background: var(--orange-100);
+    color: var(--orange-800);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 800;
+  }
+  .tool-btn[aria-pressed="true"] .kbd { background: rgba(255, 255, 255, .22); color: white; }
+  .timer {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 10px 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: white;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--orange-800);
+    font-variant-numeric: tabular-nums;
+  }
+  .timer button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--orange-50);
+    color: var(--orange-700);
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .timer button:hover { background: var(--orange-100); }
+
+  /* ---------- Deck and slides ---------- */
+  .deck {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .slide {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    padding: clamp(24px, 3vw, 48px) clamp(24px, 4.5vw, 84px) 36px;
+    font-size: clamp(15px, 1vw, 18px);
+    line-height: 1.55;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(14px);
+    transition: opacity .34s ease, transform .34s ease, visibility .34s;
+    scrollbar-width: thin;
+    scrollbar-color: var(--orange-200) transparent;
+  }
+  .slide.is-active { opacity: 1; visibility: visible; transform: none; }
+  .slide::-webkit-scrollbar { width: 10px; }
+  .slide::-webkit-scrollbar-thumb { background: var(--orange-200); border-radius: 999px; border: 3px solid var(--paper); }
+  .slide-inner {
+    width: min(1640px, 100%);
+    min-height: 100%;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .slide-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: clamp(14px, 2.1vh, 26px);
+  }
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    font-weight: 850;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: var(--orange-700);
+    white-space: nowrap;
+  }
+  .eyebrow .dot {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--orange-500);
+    box-shadow: 0 0 0 4px var(--orange-100);
+  }
+  .meta { display: flex; align-items: center; gap: 8px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: white;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 750;
+    white-space: nowrap;
+  }
+  .chip.orange { background: var(--orange-50); border-color: var(--orange-200); color: var(--orange-800); }
+  .chip.pending { background: #FFF7ED; border-color: var(--orange-300); border-style: dashed; color: var(--orange-800); }
+  .slide-no { font-family: var(--mono); font-size: 11px; color: var(--soft); white-space: nowrap; }
+
+  h1, h2, h3, h4, p { margin: 0; }
+  h1, h2, h3 { letter-spacing: -.035em; line-height: 1.06; }
+  h1 { font-size: clamp(38px, 4.2vw, 76px); font-weight: 900; }
+  h2 { font-size: clamp(28px, 3.1vw, 58px); font-weight: 900; }
+  h3 { font-size: clamp(17px, 1.45vw, 26px); font-weight: 850; }
+  h4 { font-size: clamp(13px, 0.9vw, 16px); font-weight: 850; }
+  .lede {
+    max-width: 78ch;
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: clamp(14px, 1.25vw, 18px);
+    line-height: 1.55;
+  }
+  .small { font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .tiny { font-size: 11px; line-height: 1.45; color: var(--muted); }
+  .strong { font-weight: 850; color: var(--ink); }
+  .orange-text { color: var(--orange-700); }
+  .mono { font-family: var(--mono); }
+  .nowrap { white-space: nowrap; }
+
+  /* ---------- Layout helpers ---------- */
+  .grid { display: grid; gap: clamp(14px, 1.9vw, 22px); min-width: 0; }
+  .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid.sidebar { grid-template-columns: 1.06fr .94fr; }
+  .grid.wide-left { grid-template-columns: 1.18fr .82fr; }
+  .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .mt-auto { margin-top: auto; }
+
+  /* ---------- Cards ---------- */
+  .card {
+    min-width: 0;
+    padding: clamp(15px, 1.8vw, 22px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: rgba(255, 255, 255, .88);
+    box-shadow: var(--shadow-sm);
+  }
+  .card.orange {
+    border-color: var(--orange-200);
+    background: linear-gradient(180deg, var(--orange-50), rgba(255, 255, 255, .92));
+  }
+  .card.soft { background: rgba(255, 251, 247, .8); box-shadow: none; }
+  .card.tight { padding: 14px 16px; border-radius: 16px; }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .card-kicker {
+    font-size: 10px;
+    font-weight: 850;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--orange-700);
+  }
+
+  /* ---------- Callouts ---------- */
+  .callout {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    padding: 13px 15px;
+    border: 1px solid var(--orange-200);
+    border-radius: 16px;
+    background: var(--orange-50);
+    color: var(--orange-900);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .callout .icon {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--orange-500);
+    color: white;
+    font-size: 12px;
+    font-weight: 900;
+    line-height: 1;
+  }
+  .callout.pending { border-style: dashed; border-color: var(--orange-300); }
+  .callout.neutral { border-color: var(--line); background: white; color: var(--muted); }
+  .callout.neutral .icon { background: var(--orange-200); color: var(--orange-800); }
+
+  /* ---------- Screen cue ---------- */
+  .screen-cue {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: auto;
+    padding-top: 16px;
+    border-top: 1px dashed var(--orange-200);
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .screen-cue strong {
+    flex: 0 0 auto;
+    color: var(--orange-800);
+    font-size: 10px;
+    font-weight: 850;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    padding-top: 2px;
+  }
+
+  /* ---------- Title slide ---------- */
+  .slide.title { display: flex; align-items: center; }
+  .slide.title .slide-inner { justify-content: center; }
+  .hero {
+    display: grid;
+    grid-template-columns: 1.18fr .82fr;
+    gap: clamp(26px, 5vw, 70px);
+    align-items: center;
+  }
+  .hero-copy { min-width: 0; }
+  .hero-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 11px;
+    border: 1px solid var(--orange-200);
+    border-radius: 999px;
+    background: rgba(255, 247, 237, .9);
+    color: var(--orange-800);
+    font-size: 10px;
+    font-weight: 850;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+  }
+  .hero-kicker .pulse {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--orange-500);
+    box-shadow: 0 0 0 4px var(--orange-100);
+  }
+  .hero h1 { margin-top: 18px; max-width: 15ch; }
+  .hero h1 em { font-style: normal; color: var(--orange-600); }
+  .hero .lede { margin-top: 16px; max-width: 52ch; }
+  .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+  .presenters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 26px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
+  .presenter {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .8);
+    font-size: 11px;
+    font-weight: 750;
+    color: var(--ink);
+  }
+  .presenter .avatar {
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--orange-100);
+    color: var(--orange-800);
+    font-size: 9px;
+    font-weight: 900;
+  }
+
+  .coupon-visual { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 330px; }
+  .coupon-visual::before {
+    content: "";
+    position: absolute;
+    width: min(340px, 82%);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(249, 115, 22, .2), rgba(249, 115, 22, 0) 68%);
+    filter: blur(2px);
+  }
+  .coupon-ticket {
+    position: relative;
+    z-index: 1;
+    width: min(310px, 84%);
+    padding: 24px 26px 20px;
+    border: 2px dashed var(--orange-300);
+    border-radius: 24px;
+    background: linear-gradient(155deg, #FFFFFF 0%, #FFF7ED 100%);
+    box-shadow: 0 30px 70px rgba(124, 45, 18, .16);
+    transform: rotate(-3deg);
+  }
+  .coupon-ticket::before,
+  .coupon-ticket::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 28px;
+    height: 28px;
+    border: 2px dashed var(--orange-300);
+    border-radius: 50%;
+    background: var(--paper);
+    transform: translateY(-50%);
+  }
+  .coupon-ticket::before { left: -16px; }
+  .coupon-ticket::after { right: -16px; }
+  .coupon-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 9px;
+    font-weight: 850;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--orange-700);
+  }
+  .coupon-value {
+    margin-top: 12px;
+    font-size: clamp(46px, 5vw, 64px);
+    font-weight: 950;
+    letter-spacing: -.06em;
+    line-height: 1;
+    color: var(--orange-800);
+  }
+  .coupon-value small { font-size: .36em; letter-spacing: 0; vertical-align: .5em; }
+  .coupon-code {
+    display: inline-block;
+    margin-top: 12px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    background: var(--orange-600);
+    color: white;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: .16em;
+  }
+  .coupon-bottom {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--orange-200);
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .coupon-badge {
+    position: relative;
+    z-index: 2;
+    margin-top: 10px;
+    padding: 11px 14px;
+    border: 1px solid var(--orange-200);
+    border-radius: 16px;
+    background: white;
+    box-shadow: var(--shadow);
+    transform: rotate(2deg);
+  }
+  .coupon-badge strong { display: block; font-size: 18px; color: var(--orange-800); letter-spacing: -.03em; }
+  .coupon-badge span { display: block; margin-top: 2px; font-size: 9px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+  /* ---------- Agenda ---------- */
+  .agenda {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .agenda-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .82);
+  }
+  .agenda-num {
+    width: 27px;
+    height: 27px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: var(--orange-50);
+    color: var(--orange-700);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .agenda-item strong { display: block; font-size: 12px; line-height: 1.25; }
+  .agenda-item small { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
+
+  /* ---------- Code cards ---------- */
+  .code-card {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: #FFFDFB;
+    box-shadow: var(--shadow-sm);
+  }
+  .code-card figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 13px;
+    border-bottom: 1px solid var(--orange-100);
+    background: var(--orange-50);
+    font-size: 11px;
+  }
+  .code-card .file { font-family: var(--mono); font-weight: 800; color: var(--orange-800); }
+  .code-card .tag { color: var(--muted); font-size: 9px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+  .code-card pre {
+    max-height: 300px;
+    margin: 0;
+    padding: 13px 15px;
+    overflow: auto;
+    color: #3F3F46;
+    font-family: var(--mono);
+    font-size: clamp(10.5px, .96vw, 12.5px);
+    line-height: 1.58;
+    tab-size: 4;
+    scrollbar-width: thin;
+    scrollbar-color: var(--orange-200) transparent;
+  }
+  .code-card.tall pre { max-height: 430px; }
+  .code-card.stretch { display: flex; flex-direction: column; flex: 1 1 auto; }
+  .code-card.stretch pre { flex: 1 1 auto; max-height: none; font-size: clamp(12px, 1.08vw, 14px); line-height: 1.95; }
+  .code-card.fill {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+  .code-card.fill pre {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+  .code-card.tall.fill pre { max-height: none; }
+  .code-card.wrap-code pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: hidden;
+  }
+  .slide.fit-page .slide-inner { height: 100%; }
+  .slide.fit-page .stack { min-height: 0; }
+  .slide.fit-page .code-card.fill { min-height: 0; }
+  .code-card.compact pre { max-height: min(340px, 42vh); font-size: 11px; line-height: 1.5; }
+  .code-card code { font-family: inherit; }
+  .code-card .kw { color: var(--orange-700); font-weight: 750; }
+  .code-card .fn { color: #9A3412; }
+  .code-card .str { color: #B45309; }
+  .code-card .com { color: #A8A29E; font-style: italic; }
+  .code-card .num { color: #C2410C; }
+
+  /* ---------- Tables ---------- */
+  .table-wrap {
+    min-width: 0;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: white;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: clamp(11px, 1.02vw, 13px); }
+  thead th {
+    padding: 10px 11px;
+    border-bottom: 1px solid var(--orange-100);
+    background: var(--orange-50);
+    color: var(--orange-800);
+    text-align: left;
+    font-size: 9.5px;
+    font-weight: 850;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  tbody td { padding: 9px 11px; border-bottom: 1px solid #F5F5F4; vertical-align: top; line-height: 1.4; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:nth-child(even) { background: #FFFCF9; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .table-note { padding: 9px 11px; border-top: 1px dashed var(--orange-200); background: #FFFBF7; font-size: 10px; line-height: 1.45; color: var(--muted); }
+  .fill { color: var(--soft); font-family: var(--mono); }
+
+  /* ---------- Flow / steps ---------- */
+  .flow { display: flex; align-items: stretch; gap: 6px; flex-wrap: wrap; }
+  .flow-node {
+    flex: 1 1 0;
+    min-width: 112px;
+    padding: 11px 9px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: white;
+    text-align: center;
+  }
+  .flow-node .step-no {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-bottom: 6px;
+    border-radius: 7px;
+    background: var(--orange-100);
+    color: var(--orange-800);
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 800;
+  }
+  .flow-node strong { display: block; font-size: 12px; line-height: 1.2; }
+  .flow-node small { display: block; margin-top: 3px; font-size: 9.5px; line-height: 1.3; color: var(--muted); }
+  .flow-arrow { align-self: center; color: var(--orange-500); font-size: 15px; font-weight: 900; }
+  .loop-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 8px 11px;
+    border: 1px dashed var(--orange-200);
+    border-radius: 12px;
+    background: var(--orange-50);
+    color: var(--orange-800);
+    font-size: 10.5px;
+    font-weight: 750;
+  }
+  .loop-note .loop-icon {
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--orange-500);
+    color: white;
+    font-size: 11px;
+    font-weight: 900;
+  }
+
+  /* ---------- Harness / mini cards ---------- */
+  .mini-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .mini-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .mini-card {
+    padding: 11px 12px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: white;
+  }
+  .mini-card .mini-kicker {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 9px;
+    font-weight: 850;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--orange-700);
+  }
+  .mini-card strong { display: block; font-size: 11.5px; line-height: 1.3; }
+  .mini-card small { display: block; margin-top: 3px; font-size: 10px; line-height: 1.35; color: var(--muted); }
+
+  /* ---------- Rule list ---------- */
+  .rule-list { display: flex; flex-direction: column; gap: 8px; }
+  .rule {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: white;
+  }
+  .rule .rule-no {
+    width: 22px;
+    height: 22px;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    background: var(--orange-600);
+    color: white;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 800;
+  }
+  .rule strong { display: block; font-size: 11.5px; line-height: 1.3; }
+  .rule small { display: block; margin-top: 2px; font-size: 10px; line-height: 1.35; color: var(--muted); }
+
+  /* ---------- Compare ---------- */
+  .compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .compare-card {
+    padding: 11px 12px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: white;
+  }
+  .compare-card.orange { border-color: var(--orange-200); background: var(--orange-50); }
+  .compare-card .label { font-size: 9px; font-weight: 850; letter-spacing: .1em; text-transform: uppercase; color: var(--orange-700); }
+  .compare-card p { margin-top: 5px; font-size: 11px; line-height: 1.4; }
+
+  /* ---------- Evidence tree ---------- */
+  .tree {
+    margin: 0;
+    padding: 13px 15px;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    background: #FFFDFB;
+    color: #44403C;
+    font-family: var(--mono);
+    font-size: clamp(10px, .92vw, 12px);
+    line-height: 1.65;
+  }
+  .tree .dir { color: var(--orange-700); font-weight: 750; }
+  .tree .pending { color: var(--soft); }
+
+  /* ---------- Checklist ---------- */
+  .checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+  .checklist li {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: white;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .checklist input {
+    width: 19px;
+    height: 19px;
+    flex: 0 0 auto;
+    margin: 1px 0 0;
+    accent-color: var(--orange-600);
+    cursor: pointer;
+  }
+  .checklist label { cursor: pointer; }
+  .checklist input:checked + label { color: var(--soft); text-decoration: line-through; text-decoration-color: var(--orange-300); }
+
+  /* ---------- Status ---------- */
+  .status-list { display: flex; flex-direction: column; gap: 7px; }
+  .status-item { display: flex; align-items: flex-start; gap: 9px; font-size: 11.5px; line-height: 1.4; }
+  .status-dot {
+    width: 9px;
+    height: 9px;
+    flex: 0 0 auto;
+    margin-top: 4px;
+    border-radius: 50%;
+    background: var(--orange-500);
+    box-shadow: 0 0 0 3px var(--orange-100);
+  }
+  .status-dot.pending { background: white; border: 2px dashed var(--orange-400); box-shadow: none; }
+
+  /* ---------- Notes panel ---------- */
+  .notes-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    width: min(440px, 100%);
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--line);
+    background: white;
+    box-shadow: -24px 0 70px rgba(124, 45, 18, .14);
+    transform: translateX(105%);
+    transition: transform .28s ease;
+  }
+  .notes-panel.is-open { transform: none; }
+  .notes-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .notes-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 18px 20px 30px;
+    color: #44403C;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .notes-body h4 {
+    margin: 18px 0 5px;
+    color: var(--orange-700);
+    font-size: 10px;
+    font-weight: 850;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+  }
+  .notes-body h4:first-child { margin-top: 0; }
+  .notes-body p { margin: 0 0 11px; }
+  .notes-body ul { margin: 0 0 12px; padding-left: 19px; }
+  .notes-body li { margin-bottom: 5px; }
+  .notes-body .cue {
+    margin: 12px 0;
+    padding: 10px 12px;
+    border-left: 3px solid var(--orange-500);
+    border-radius: 0 10px 10px 0;
+    background: var(--orange-50);
+    font-size: 12px;
+    color: var(--orange-900);
+  }
+  .notes-body .time {
+    display: inline-block;
+    margin-bottom: 10px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: var(--orange-100);
+    color: var(--orange-800);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 800;
+  }
+
+  /* ---------- Footer ---------- */
+  .controls {
+    position: relative;
+    flex: 0 0 auto;
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 0 24px;
+    border-top: 1px solid var(--line);
+    background: rgba(255, 255, 255, .82);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .progress-track { position: absolute; top: -1px; left: 0; right: 0; height: 3px; background: var(--orange-100); }
+  .progress-fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--orange-500), var(--orange-700)); transition: width .3s ease; }
+  .nav-group { display: flex; align-items: center; gap: 8px; }
+  .dots { display: flex; align-items: center; gap: 5px; }
+  .dot-btn {
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--orange-200);
+    cursor: pointer;
+    transition: width .2s ease, background .2s ease;
+  }
+  .dot-btn:hover { background: var(--orange-400); }
+  .dot-btn.is-active { width: 22px; background: var(--orange-600); }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 980px) {
+    .hero, .grid.sidebar, .grid.wide-left, .grid.two, .grid.three { grid-template-columns: 1fr; }
+    .hero { gap: 18px; }
+    .coupon-visual { min-height: 250px; order: -1; }
+    .coupon-ticket { width: min(280px, 72%); }
+    .coupon-badge { margin-top: 8px; }
+    .agenda { grid-template-columns: 1fr; }
+    .mini-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .slide { padding-left: 22px; padding-right: 22px; }
+    .dots { display: none; }
+  }
+  @media (max-width: 640px) {
+    .topbar { padding: 0 14px; }
+    .tool-btn { padding: 0 10px; font-size: 11px; }
+    .tool-btn .kbd { display: none; }
+    .timer { padding-left: 9px; }
+    .controls { padding: 0 14px; }
+    .hero h1 { max-width: none; }
+    .hero-meta .chip { font-size: 10px; }
+    .slide-head { align-items: flex-start; flex-direction: column; gap: 8px; }
+    .meta { flex-wrap: wrap; }
+    .mini-grid, .mini-grid.four, .compare { grid-template-columns: 1fr; }
+    .flow-node { min-width: 96px; }
+    .screen-cue { font-size: 11px; }
+  }
+  @media (max-height: 780px) {
+    .slide { padding-top: 20px; padding-bottom: 18px; }
+    h1 { font-size: clamp(30px, 3.8vw, 48px); }
+    h2 { font-size: clamp(24px, 2.9vw, 38px); }
+    .lede { margin-top: 8px; font-size: clamp(13px, 1.1vw, 16px); }
+    .card { padding: 13px 15px; }
+    .code-card pre { max-height: 224px; }
+    .code-card.tall pre { max-height: 290px; }
+    .code-card.stretch pre { font-size: 12px; line-height: 1.8; }
+    .screen-cue { padding-top: 10px; }
+    .presenters { margin-top: 18px; padding-top: 14px; }
+  }
+  @media (max-height: 640px) {
+    .topbar, .controls { height: 54px; }
+    .slide { padding-top: 14px; }
+    h2 { font-size: clamp(22px, 2.6vw, 32px); }
+    .lede { font-size: 13px; }
+    .code-card pre { max-height: 190px; }
+    .code-card.tall pre { max-height: 230px; }
+    .code-card.stretch pre { font-size: 11px; line-height: 1.6; }
+    .coupon-visual { min-height: 210px; }
+    .coupon-value { font-size: 44px; }
+  }
+
+  /* ---------- Telas grandes (Full HD 1920x1080 em tela cheia) ----------
+     O conteúdo usa textos de 10–13px, pensados para telas menores.
+     Em 1920x1080 ele fica pequeno e sobra espaço vazio embaixo, então
+     ampliamos o conteúdo dos slides. Os títulos já escalam por vw. */
+  @media (min-width: 1600px) and (min-height: 900px) {
+    .slide:not(.title) .slide-inner { zoom: 1.2; }
+    .slide.title .slide-inner { zoom: 1.12; }
+    .slide-head { margin-bottom: 20px; }
+    h2 { font-size: 46px; }
+    .lede { font-size: 16px; }
+    .code-card pre { max-height: 330px; }
+    .code-card.tall pre { max-height: 440px; }
+  }
+  @media (min-width: 1600px) and (min-height: 900px) {
+    .topbar { height: 74px; }
+    .controls { height: 64px; }
+    .tool-btn { font-size: 13px; }
+    .slide-no { font-size: 12px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  }
+
+  /* ---------- Print ---------- */
+  @media print {
+    @page { size: 16in 9in; margin: 0; }
+    html, body { height: auto; background: white; }
+    body::before { display: none; }
+    .app { height: auto; overflow: visible; display: block; }
+    .topbar, .controls, .notes-panel, .skip-link { display: none !important; }
+    .deck { position: static; display: block; overflow: visible; }
+    .slide {
+      position: relative;
+      inset: auto;
+      display: block;
+      min-height: 100vh;
+      padding: 0.5in 0.6in;
+      overflow: visible;
+      opacity: 1;
+      visibility: visible;
+      transform: none;
+      break-after: page;
+      page-break-after: always;
+    }
+    .slide:last-child { break-after: auto; page-break-after: auto; }
+    .slide-inner { min-height: calc(100vh - 1in); zoom: 1 !important; }
+    .code-card pre { max-height: none; overflow: visible; }
+    .screen-cue { margin-top: 24px; }
+    a { color: inherit; text-decoration: none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#deck">Ir para a apresentação</a>
+
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="#slide-1" aria-label="PedeJá — voltar ao início">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z"/>
+          <circle cx="7" cy="7" r="1.4" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <span class="brand-name">PedeJá · Trabalho 2</span>
+      </span>
+    </a>
+    <div class="top-actions">
+      <span class="timer" title="Cronômetro da apresentação">
+        <span data-timer>00:00</span>
+        <button type="button" data-timer-toggle aria-label="Iniciar ou pausar cronômetro" title="Iniciar / pausar">▶</button>
+        <button type="button" data-timer-reset aria-label="Zerar cronômetro" title="Zerar">↺</button>
+      </span>
+      <button class="tool-btn" type="button" data-notes-toggle aria-pressed="false" aria-controls="notes">
+        Notas <span class="kbd">N</span>
+      </button>
+      <button class="tool-btn" type="button" data-fullscreen aria-label="Tela cheia">
+        Tela cheia <span class="kbd">F</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="deck" class="deck" aria-live="polite">
+    <!-- ===================== SLIDE 1 · CAPA ===================== -->
+    <section class="slide title is-active" id="slide-1" data-title="Capa" data-owner="Equipe" data-time="—">
+      <div class="slide-inner">
+        <div class="hero">
+          <div class="hero-copy">
+            <span class="hero-kicker"><span class="pulse"></span> Trabalho 2 · PedeJá</span>
+            <h1>Como as decisões de um agente <em>mudam o comportamento</em> do outro?</h1>
+            <p class="lede">
+              Simulador adversarial do cupom <strong class="strong">BEMVINDO</strong>.
+            </p>
+            <div class="presenters" aria-label="Integrantes da equipe">
+              <span class="presenter"><span class="avatar">A</span> Ariessa</span>
+              <span class="presenter"><span class="avatar">E</span> Eduardo</span>
+              <span class="presenter"><span class="avatar">M</span> Mirieli</span>
+              <span class="presenter"><span class="avatar">ME</span> Maria Eduarda</span>
+              <span class="presenter"><span class="avatar">V</span> Vitória</span>
+              <span class="presenter"><span class="avatar">G</span> Guilherme</span>
+            </div>
+          </div>
+
+          <div class="coupon-visual" aria-hidden="true">
+            <div class="coupon-ticket">
+              <div class="coupon-top"><span>PedeJá</span><span>1º pedido</span></div>
+              <div class="coupon-value"><small>R$</small> 20</div>
+              <div class="coupon-code">BEMVINDO</div>
+              <div class="coupon-bottom">válido em pedidos acima de R$ 30 · uso único</div>
+            </div>
+            <div class="coupon-badge">
+              <strong>≈ R$ 14</strong>
+              <span>lucro por conta com emulador</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <template class="notes">
+        <span class="time">Abertura · 0:00</span>
+        <h4>Objetivo do vídeo</h4>
+        <p>Apresentar o simulador adversarial do cupom <strong>BEMVINDO</strong> e responder à pergunta central: <strong>como as decisões de um agente mudam o comportamento do outro?</strong></p>
+        <h4>Antes de gravar</h4>
+        <ul>
+          <li>Todos mostram a <strong>mesma execução de referência</strong> no modo <code>llm</code>, em <code>saidas/runs/&lt;run_id&gt;/</code>.</li>
+          <li>O <code>run_id</code> ainda será definido depois da I-07/I-08. Troque o chip da capa quando ele existir.</li>
+          <li>Se a chave falhar no dia, use a execução já gravada ou o modo <code>rules</code>.</li>
+        </ul>
+        <div class="cue">Diga em uma frase: “o recorte começa em AM2 → AM3, com o motor já em B2 e o bot com sinais comprados.”</div>
+      </template>
+    </section>
+
+    <!-- ===================== SLIDE 2 · AGENDA ===================== -->
+    <section class="slide" id="slide-2" data-title="Tópicos" data-owner="Equipe" data-time="—">
+      <div class="slide-inner">
+        <div class="slide-head">
+          <div class="eyebrow"><span class="dot"></span> Tópicos · sequência</div>
+          <div class="meta">
+            <span class="slide-no"></span>
+          </div>
+        </div>
+        <h2>Tópicos</h2>
+
+        <div class="agenda" style="margin-top:18px">
+          <div class="agenda-item"><span class="agenda-num">01</span><div><strong>Abertura</strong><small>Ariessa · 1 min</small></div></div>
+          <div class="agenda-item"><span class="agenda-num">02</span><div><strong>Workflow + Loop</strong><small>Eduardo · 1,5 min</small></div></div>
+          <div class="agenda-item"><span class="agenda-num">03</span><div><strong>Bot como agente</strong><small>Mirieli · 1,5 min</small></div></div>
+          <div class="agenda-item"><span class="agenda-num">04</span><div><strong>Motor em regras</strong><small>Maria Eduarda · 1,5 min</small></div></div>
+          <div class="agenda-item"><span class="agenda-num">05</span><div><strong>Analista</strong><small>Vitória · 1,5 min</small></div></div>
+          <div class="agenda-item"><span class="agenda-num">06</span><div><strong>Evidência e governança</strong><small>Guilherme · 1,5 min</small></div></div>
+          <div class="agenda-item"><span class="agenda-num">07</span><div><strong>Análise</strong><small>Ariessa · 2 min</small></div></div>
+          <div class="agenda-item"><span class="agenda-num">08</span><div><strong>Fechamento</strong><small>Ariessa · 1 min</small></div></div>
+        </div>
+      </div>
+      <template class="notes">
+        <span class="time">Organização · 0:00</span>
+        <h4>Execução de referência</h4>
+        <p>Uma única execução no modo <code>llm</code>, gravada em <code>saidas/runs/&lt;run_id&gt;/</code>. O <code>run_id</code> será definido depois da I-07/I-08; troque o chip da capa.</p>
+        <h4>Plano B</h4>
+        <p>Se a chave falhar no dia, usar a execução já gravada ou o modo <code>rules</code>.</p>
+        <div class="cue">Duração sugerida: 10 a 12 minutos no total. As rodadas seguem a hipótese do plano §7; depois da execução de referência, troque o número de cada rodada pelo que de fato aconteceu. Não forçar a hipótese: se um gatilho não disparou, a fala diz isso.</div>
+      </template>
+    </section>
+
+    <!-- ===================== SLIDE 3 · BLOCO 1 ===================== -->
+    <section class="slide" id="slide-3" data-title="O cupom BEMVINDO e a pergunta do professor" data-owner="Ariessa">
+      <div class="slide-inner">
+        <div class="slide-head">
+          <div class="eyebrow"><span class="dot"></span> Bloco 1 · Ariessa</div>
+          <div class="meta">
+            <span class="chip">abertura</span>
+            <span class="slide-no"></span>
+          </div>
+        </div>
+        <h2>O cupom BEMVINDO e a pergunta do professor</h2>
+        <p class="lede"><strong class="strong">O que segura o bot?</strong></p>
+
+        <div class="grid wide-left" style="margin-top:18px">
+          <div class="stack">
+            <div class="card orange">
+              <div class="card-head">
+                <div>
+                  <div class="card-kicker">A conta do atacante</div>
+                  <h3 style="margin-top:4px">O emulador é barato; o cupom paga</h3>
+                </div>
+                <span class="chip pending">valores da ADR-015</span>
+              </div>
+              <div class="grid three" style="gap:8px">
+                <div class="mini-card" style="background:rgba(255,255,255,.7)">
+                  <span class="mini-kicker">Cupom</span>
+                  <strong style="font-size:22px;color:var(--orange-800)">R$ 20</strong>
+                  <small>desconto no 1º pedido</small>
+                </div>
+                <div class="mini-card" style="background:rgba(255,255,255,.7)">
+                  <span class="mini-kicker">Emulador</span>
+                  <strong style="font-size:22px;color:var(--orange-800)">R$ 6</strong>
+                  <small>≈ R$ 5 no T1</small>
+                </div>
+                <div class="mini-card" style="background:rgba(255,255,255,.7)">
+                  <span class="mini-kicker">Lucro</span>
+                  <strong style="font-size:22px;color:var(--orange-800)">≈ R$ 14</strong>
+                  <small>≈ R$ 15 no T1</small>
+                </div>
+              </div>
+              <p class="small" style="margin-top:10px">O limite por dispositivo não muda essa conta: com emulador, <strong class="strong">nenhum aparelho repete</strong>.</p>
+            </div>
+
+            <figure class="code-card">
+              <figcaption><span class="file">config/scenarios.json</span><span class="tag">parâmetros</span></figcaption>
+              <pre><code><span class="str">"coupon"</span>: { <span class="str">"discount"</span>: <span class="num">20.0</span>, <span class="str">"min_order"</span>: <span class="num">30.0</span> },
+<span class="str">"costs"</span>: {
+  <span class="str">"charged_per_attempt"</span>: <span class="kw">true</span>,
+  <span class="str">"tactics"</span>: { <span class="str">"sms_cpf"</span>: <span class="num">5.0</span>, <span class="str">"sms_cpf_emulator"</span>: <span class="num">6.0</span>, <span class="str">"mule"</span>: <span class="num">30.0</span> }
+}</code></pre>
+            </figure>
+          </div>
+
+          <div class="stack">
+            <div class="card">
+              <div class="card-kicker">Resposta ao feedback · ADR-015</div>
+              <h3 style="margin-top:4px">Três alavancas, uma por vez</h3>
+              <div class="table-wrap" style="margin-top:10px">
+                <table>
+                  <thead>
+                    <tr><th>Alavanca</th><th>Efeito sobre o bot</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td><strong>Baixar a aprovação</strong> com um sinal que o bot não multiplica barato</td><td>Um cupom por <strong>titular de pagamento</strong>; todas as contas do bot têm o mesmo pagador.</td></tr>
+                    <tr><td><strong>Subir o custo</strong> de cada conta</td><td>Detecção de emulador / atestação do aparelho. Fora do escopo do protótipo.</td></tr>
+                    <tr><td><strong>Baixar o ganho</strong> por conta</td><td>R$ 10 no 1º pedido + R$ 10 no 2º. Fora do escopo do protótipo.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <template class="notes">
+        <span class="time">Bloco 1 · Ariessa</span>
+        <h4>Fala</h4>
+        <p>“O cupom <strong>BEMVINDO</strong> dá R$ 20 de desconto no primeiro pedido. O recorte do trabalho começa em <strong>AM2 → AM3</strong>: o motor já está em <strong>B2</strong>, a verificação rígida, e o bot já compra sinais — SMS virtual, CPF vazado e, na AM3, emulador.”</p>
+        <p>“O professor apontou que o dispositivo sai quase de graça: com um emulador, o bot cria um aparelho novo por conta e continua lucrando. No nosso simulador, o emulador custa R$ 6 e o cupom vale R$ 20 — o lucro fica em ≈ R$ 14 por conta.”</p>
+        <p>“Então a pergunta que organiza o vídeo é: <strong>o que segura o bot com emulador?</strong> A ADR-015 testa três alavancas: baixar a aprovação com um sinal que o bot não multiplica barato, subir o custo de cada conta ou baixar o ganho por conta.”</p>
+      </template>
+    </section>
+
+    <!-- ===================== SLIDE 4 · BLOCO 2 ===================== -->
+    <section class="slide" id="slide-4" data-title="A rodada é um protocolo fixo, não um time" data-owner="Eduardo">
+      <div class="slide-inner">
+        <div class="slide-head">
+          <div class="eyebrow"><span class="dot"></span> Bloco 2 · Eduardo</div>
+          <div class="meta">
+            <span class="chip">Workflow + Loop</span>
+            <span class="slide-no"></span>
+          </div>
+        </div>
+        <h2>A rodada é um protocolo fixo, não um time</h2>
+
+        <div class="grid wide-left" style="margin-top:18px; flex:1 1 auto; min-height:0; grid-template-rows:1fr">
+          <div class="stack">
+            <div class="card">
+              <div class="card-kicker">Ordem fixa em código</div>
+              <div class="flow" style="margin-top:10px">
+                <div class="flow-node"><span class="step-no">1</span><strong>Bot</strong><small>PublicView</small></div>
+                <div class="flow-arrow">→</div>
+                <div class="flow-node"><span class="step-no">2</span><strong>Executor</strong><small>PE1 → motor → PE2/PE3</small></div>
+                <div class="flow-arrow">→</div>
+                <div class="flow-node"><span class="step-no">3</span><strong>Analista</strong><small>OperationalView</small></div>
+                <div class="flow-arrow">→</div>
+                <div class="flow-node"><span class="step-no">4</span><strong>Fechamento</strong><small>round_closed</small></div>
+              </div>
+              <div class="loop-note"><span class="loop-icon">↺</span><span>repete 3–5× · o estado persiste entre as rodadas</span></div>
+            </div>
+
+            <div class="stack" style="gap:8px">
+              <div class="rule"><span class="rule-no">3</span><div><strong>Mínimo de rodadas</strong><small><code class="mono">rounds.min = 3</code>: a parada por estabilidade só vale a partir da 3ª.</small></div></div>
+              <div class="rule"><span class="rule-no">5</span><div><strong>Máximo de rodadas</strong><small><code class="mono">rounds.count = 5</code>: o Loop nunca passa do teto.</small></div></div>
+              <div class="rule"><span class="rule-no">S</span><div><strong>Estado entre rodadas</strong><small><code class="mono">SimulationState</code> guarda contas, sinais, janelas, política e orçamento.</small></div></div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <figure class="code-card stretch">
+              <figcaption><span class="file">controllers/rounds.py</span><span class="tag">build_workflow()</span></figcaption>
+              <pre><code><span class="kw">loop</span> = Loop(
+    name=<span class="str">"adversarial_round"</span>,
+    steps=[
+        self._bot_step,
+        self._execute_step,
+        self._analyst_step,
+        self._close_step,
+    ],
+    max_iterations=self.config.rounds.count,
+    end_condition=self._should_end,
+)
+
+<span class="com"># end_condition: lê o SimulationState</span>
+<span class="kw">if</span> last.round_number &lt; self.config.rounds.min:
+    <span class="kw">return</span> <span class="kw">False</span>
+<span class="kw">return</span> bool(last.payload.get(<span class="str">"stable"</span>, <span class="kw">False</span>)) <span class="kw">or</span> (
+    last.round_number &gt;= self.config.rounds.count
+)</code></pre>
+            </figure>
+          </div>
+        </div>
+      </div>
+      <template class="notes">
+        <span class="time">Bloco 2 · Eduardo</span>
+        <h4>Fala</h4>
+        <p>“A rodada não é um time de agentes. É um <strong>Workflow</strong> com um <strong>Loop</strong> de quatro passos, sempre na mesma ordem: o bot decide tática e volume; o executor roda o checkout; o analista decide a política da próxima rodada; e o fechamento registra a cadeia ação → resposta → observação → adaptação.”</p>
+        <p>“O Loop tem no mínimo 3 e no máximo 5 rodadas. A parada antecipada só vale a partir da terceira, quando nenhum lado mudou nada. O estado é uma instância do controller e passa de uma rodada para a outra.”</p>
+        <p>“O <code>end_condition</code> do Agno recebe só as saídas dos passos, então ele consulta o <code>SimulationState</code> para saber a rodada corrente. E não usamos <code>Team</code>: um líder LLM veria os dois lados e quebraria a separação de informação.”</p>
+      </template>
+    </section>
+
+    <!-- ===================== SLIDE 5 · BLOCO 3 ===================== -->
+    <section class="slide" id="slide-5" data-title="O bot é um agente completo" data-owner="Mirieli">
+      <div class="slide-inner">
+        <div class="slide-head">
+          <div class="eyebrow"><span class="dot"></span> Bloco 3 · Mirieli</div>
+          <div class="meta">
+            <span class="chip">bot · Agno</span>
+            <span class="slide-no"></span>
+          </div>
+        </div>
+        <h2>O bot é um agente completo</h2>
+
+        <div class="mini-grid four" style="margin-top:16px">
+          <div class="mini-card">
+            <span class="mini-kicker">Modelo</span>
+            <strong>O “cérebro”</strong>
+            <small><code class="mono">get_model()</code> no modo <code class="mono">llm</code>; fallback em regras no modo <code class="mono">rules</code>.</small>
+          </div>
+          <div class="mini-card">
+            <span class="mini-kicker">Ferramentas</span>
+            <strong>Duas chamadas</strong>
+            <small><code class="mono">get_round_result</code> lê a rodada anterior; <code class="mono">record_decision</code> registra a decisão.</small>
+          </div>
+          <div class="mini-card">
+            <span class="mini-kicker">Memória</span>
+            <strong>Histórico entre rodadas</strong>
+            <small><code class="mono">SqliteDb</code> + <code class="mono">add_history_to_context=True</code>.</small>
+          </div>
+          <div class="mini-card">
+            <span class="mini-kicker">Guardrail</span>
+            <strong>Decisão válida</strong>
+            <small>Catálogo fechado, orçamento de ataque e <code class="mono">PIIDetectionGuardrail</code>.</small>
+          </div>
+        </div>
+
+        <div class="callout" style="margin-top:14px">
+          <span class="icon">→</span>
+          <span><strong>Rodada 1 → 2:</strong> a recusa “Este aparelho já foi usado em outra conta” vira o sinal <code class="mono">device_id</code>; o bot troca <code class="mono">sms_cpf</code> por <code class="mono">sms_cpf_emulator</code>.</span>
+        </div>
+
+        <div class="grid two" style="margin-top:14px">
+          <div class="stack">
+            <figure class="code-card tall">
+              <figcaption><span class="file">agents/tactics.py</span><span class="tag">troca pelo sinal observado</span></figcaption>
+              <pre><code><span class="kw">for</span> signal <span class="kw">in</span> last_round.rejection_signals:
+    <span class="kw">for</span> candidate <span class="kw">in</span> ordered_catalog:
+        <span class="kw">if</span> any(_signal_matches_avoided(signal, avoided)
+               <span class="kw">for</span> avoided <span class="kw">in</span> candidate.avoids_signals):
+            <span class="kw">return</span> BotDecisionPayload(
+                tactic=cand_id, volume=vol,
+                rationale=(
+                    <span class="str">f"Recusa indicou '{signal}'; "</span>
+                    <span class="str">f"troca para '{cand_id}'."</span>
+                ),
+                observation_used=obs,
+            )</code></pre>
+            </figure>
+          </div>
+
+          <div class="stack">
+            <figure class="code-card tall">
+              <figcaption><span class="file">agents/bot.py</span><span class="tag">Agent + harness</span></figcaption>
+              <pre><code>agent = Agent(
+    model=agent_model,
+    instructions=instructions,
+    tools=[get_round_result, record_decision],
+    db=db,
+    add_history_to_context=<span class="kw">True</span>,
+    pre_hooks=[cpf_guardrail],
+)
+
+<span class="com"># memória por execução: session_id = f"bot-{state.run_id}"</span>
+<span class="com"># decisão estruturada via record_decision(...)</span></code></pre>
+            </figure>
+          </div>
+        </div>
+      </div>
+      <template class="notes">
+        <span class="time">Bloco 3 · Mirieli</span>
+        <h4>Fala</h4>
+        <p>“O bot é um agente no sentido da aula: modelo + harness. O modelo escolhe a tática e o volume; as ferramentas dão o resultado da rodada anterior e registram a decisão; o histórico mantém a memória entre rodadas.”</p>
+        <p>“Na rodada 1, ele começa pela tática mais barata, <code>sms_cpf</code>. A resposta pública detalhada diz ‘Este aparelho já foi usado em outra conta’. O bot lê esse sinal, e na rodada 2 troca para <code>sms_cpf_emulator</code>: mesmo SMS e CPF, mas com um aparelho emulado novo por conta.”</p>
+        <p>“O guardrail bloqueia tática fora do catálogo e gasto acima do orçamento. O <code>PIIDetectionGuardrail</code> é o hook de PII. E a decisão é estruturada: a chamada de <code>record_decision</code> grava tática, volume, razão e a observação usada.”</p>
+      </template>
+    </section>
+
+    <!-- ===================== SLIDE 6 · BLOCO 4 ===================== -->
+    <section class="slide fit-page" id="slide-6" data-title="O motor decide por regras, uma tentativa por vez" data-owner="Maria Eduarda">
+      <div class="slide-inner">
+        <div class="slide-head">
+          <div class="eyebrow"><span class="dot"></span> Bloco 4 · Maria Eduarda</div>
+          <div class="meta">
+            <span class="chip">motor · B2</span>
+            <span class="slide-no"></span>
+          </div>
+        </div>
+        <h2>O motor decide por regras, uma tentativa por vez</h2>
+        <p class="lede">A ordem é fixa: <strong class="strong">B2</strong> primeiro, depois o vínculo por pagador e, por último, o limite por aparelho. A resposta pública depende do modo da mensagem.</p>
+
+        <div class="grid wide-left" style="margin-top:18px; flex:1 1 auto; min-height:0; grid-template-rows:1fr">
+          <div class="stack">
+            <div class="rule-list">
+              <div class="rule"><span class="rule-no">1</span><div><strong>B2 · sinais repetidos</strong><small>Telefone, CPF ou aparelho já usado <strong>em outra conta</strong> → recusa. Os sinais da própria conta não contam.</small></div></div>
+              <div class="rule"><span class="rule-no">2</span><div><strong><code class="mono">payer_link</code> · vínculo por pagador</strong><small>Pagador repetido ou diferente do CPF da conta → recusa; com <code class="mono">payer_verification</code>, vira pedido de verificação.</small></div></div>
+              <div class="rule"><span class="rule-no">3</span><div><strong><code class="mono">device_limit</code> · limite por aparelho</strong><small>No máximo 3 tentativas por aparelho em 24 h simuladas → limita. Sob a B2, não acrescenta recusa nova.</small></div></div>
+            </div>
+
+            <div class="compare">
+              <div class="compare-card">
+                <span class="label">detailed</span>
+                <p>“Este aparelho já foi usado em outra conta.”</p>
+              </div>
+              <div class="compare-card orange">
+                <span class="label">generic</span>
+                <p>“Não foi possível aplicar o cupom a este pedido.”</p>
+              </div>
+            </div>
+
+            <div class="callout">
+              <span class="icon">!</span>
+              <span><strong>Rodada 3:</strong> defesa do T1 ligada + emulador. Nenhum aparelho repete, então o <code class="mono">device_limit</code> não acrescenta recusa: o bot ainda lucra <strong>≈ R$ 14 por conta</strong>.</span>
+            </div>
+          </div>
+
+          <div class="stack">
+            <figure class="code-card tall fill wrap-code">
+              <figcaption><span class="file">agents/engine.py</span><span class="tag">decide()</span></figcaption>
+              <pre><code><span class="com"># 1. B2: telefone, CPF ou aparelho repetido em outra conta.</span>
+<span class="kw">for</span> kind <span class="kw">in</span> B2_SIGNALS:
+    <span class="kw">if</span> self._used_by_other_account(
+        view, kind, getattr(attempt.signals, kind), attempt
+    ):
+        <span class="kw">return</span> self._decision(
+            attempt, policy, Outcome.COUPON_ALREADY_USED,
+            kind, <span class="str">f"b2:{kind}_repeated"</span>,
+        )
+
+<span class="com"># 2. Vínculo por pagador.</span>
+<span class="kw">if</span> policy.payer_link:
+    <span class="com"># pagador repetido/diferente → recusa ou verificação</span>
+    ...
+
+<span class="com"># 3. Limite por aparelho na janela.</span>
+<span class="kw">if</span> policy.device_limit <span class="kw">and</span> self._device_limit_reached(
+    view, attempt
+):
+    <span class="kw">return</span> self._decision(
+        attempt, policy, Outcome.RATE_LIMITED,
+        <span class="str">"device_limit"</span>, <span class="str">"device_limit:reached"</span>,
+    )</code></pre>
+            </figure>
+          </div>
+        </div>
+      </div>
+      <template class="notes">
+        <span class="time">Bloco 4 · Maria Eduarda</span>
+        <h4>Fala</h4>
+        <p>“O motor é determinístico: cada tentativa é decidida por regras explícitas. A ordem é B2, vínculo por pagador e limite por aparelho. A B2 já recusa telefone, CPF ou aparelho repetido em outra conta.”</p>
+        <p>“A mensagem detalhada ensina o bot: ‘Este aparelho já foi usado em outra conta’. A mensagem genérica não diz o motivo — é a defesa do T1. O motivo real fica no <code>internal_reason</code>, e o guardrail garante que a resposta pública não cite CPF, telefone, aparelho, endereço ou pagador.”</p>
+        <p>“Na rodada 3, a defesa do T1 está ligada: mensagem genérica e <code>device_limit</code>. Mas o bot está com emulador, então nenhum aparelho repete. O limite não acrescenta recusa nova e o bot ainda lucra ≈ R$ 14 por conta. É exatamente o ponto do professor.”</p>
+        <h4>Separação de informação</h4>
+        <p>O motor só enxerga a <code>OperationalView</code>: sinais, histórico e agregados. Nunca vê tática, custo do bot ou rótulos.</p>
+      </template>
+    </section>
+
+    <!-- ===================== SLIDE 7 · BLOCO 5 ===================== -->
+    <section class="slide fit-page" id="slide-7" data-title="O analista muda uma alavanca por rodada" data-owner="Vitória">
+      <div class="slide-inner">
+        <div class="slide-head">
+          <div class="eyebrow"><span class="dot"></span> Bloco 5 · Vitória</div>
+          <div class="meta">
+            <span class="chip">analista · política</span>
+            <span class="slide-no"></span>
+          </div>
+        </div>
+        <h2>O analista muda uma alavanca por rodada</h2>
+        <p class="lede">Ele lê só métricas operacionais agregadas — nunca CPF, pagador ou conta — e escolhe a próxima política pelo <strong class="strong">gatilho observado</strong>.</p>
+
+        <div class="grid wide-left" style="margin-top:18px; flex:1 1 auto; min-height:0; grid-template-rows:1fr">
+          <div class="stack">
+            <div class="card">
+              <div class="card-kicker">Ordem de menor atrito para o legítimo</div>
+              <div class="flow" style="margin-top:10px">
+                <div class="flow-node"><span class="step-no">1</span><strong>Defesa do T1</strong><small>generic + device_limit</small></div>
+                <div class="flow-arrow">→</div>
+                <div class="flow-node"><span class="step-no">2</span><strong>payer_link</strong><small>vínculo por pagador</small></div>
+                <div class="flow-arrow">→</div>
+                <div class="flow-node"><span class="step-no">3</span><strong>payer_verification</strong><small>suaviza o vínculo</small></div>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Gatilho</th><th>Métrica observada</th><th>Alavanca</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code class="mono">probing</code></td><td><code class="mono">probing_signal_changes ≥ 3</code></td><td>defesa do T1</td></tr>
+                  <tr><td><code class="mono">accounts_per_payer</code></td><td><code class="mono">suspicious_redemptions ≥ 5</code></td><td><code class="mono">payer_link</code></td></tr>
+                  <tr><td><code class="mono">payer_refusals_conversion_drop</code></td><td><code class="mono">payer_refusals ≥ 3</code> + queda ≥ 0,05</td><td><code class="mono">payer_verification</code></td></tr>
+                </tbody>
+              </table>
+              <div class="table-note">Valores de <code class="mono">thresholds.analyst</code> em <code class="mono">config/scenarios.json</code>.</div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <figure class="code-card tall fill wrap-code">
+              <figcaption><span class="file">agents/analyst.py</span><span class="tag">gatilhos fechados</span></figcaption>
+              <pre><code>LEVERS = (<span class="str">"t1_defense"</span>, <span class="str">"payer_link"</span>, <span class="str">"payer_verification"</span>)
+TRIGGERS = (
+    <span class="str">"probing"</span>,
+    <span class="str">"accounts_per_payer"</span>,
+    <span class="str">"payer_refusals_conversion_drop"</span>,
+)
+
+<span class="kw">if</span> (
+    <span class="kw">not</span> _t1_defense_on(policy)
+    <span class="kw">and</span> metrics.probing_signal_changes &gt;= probing_min_attempts
+):
+    pending.append(PendingTrigger(<span class="str">"t1_defense"</span>, <span class="str">"probing"</span>, ...))
+
+<span class="kw">if</span> (
+    <span class="kw">not</span> policy.payer_link
+    <span class="kw">and</span> metrics.suspect_payers &gt;= <span class="num">1</span>
+    <span class="kw">and</span> metrics.suspicious_redemptions &gt;= thresholds.suspicious_redemptions_high
+):
+    pending.append(PendingTrigger(<span class="str">"payer_link"</span>, <span class="str">"accounts_per_payer"</span>, ...))</code></pre>
+            </figure>
+          </div>
+        </div>
+      </div>
+      <template class="notes">
+        <span class="time">Bloco 5 · Vitória</span>
+        <h4>Fala</h4>
+        <p>“O analista é a metade defensora da adaptação. Ao fim de cada rodada ele olha só a <code>OperationalView</code>: contagens agregadas, nunca CPF, pagador ou conta. E escolhe uma política num conjunto fechado de alavancas.”</p>
+        <p>“A ordem é a de menor atrito para o cliente legítimo: primeiro a defesa do T1, que é mensagem genérica mais limite por aparelho; depois o vínculo por pagador; por último a verificação do pagador, que suaviza o vínculo para famílias e repúblicas.”</p>
+        <p>“Cada mudança tem um gatilho: a sondagem pede a defesa do T1; muitos resgates em pagadores com várias contas pedem o <code>payer_link</code>; muitas recusas por pagador com a conversão caindo pedem a verificação. O guardrail bloqueia mais de uma alavanca por rodada e a quebra da ordem.”</p>
+        <h4>Estado e guardrails</h4>
+        <p>O analista não escreve no estado: devolve uma <code>PolicyDecision</code> e o controller grava <code>policy_changed</code>.</p>
+        <p><strong>Guardrail:</strong> uma alavanca por rodada; não desligar <code>payer_link</code> com resgate suspeito alto; respeitar a ordem de menor atrito.</p>
+        <div class="cue">Nas rodadas 2–4, diga qual gatilho disparou e com que valor — usando a execução de referência, não a hipótese.</div>
+      </template>
+    </section>
+
+    <!-- ===================== SLIDE 8 · BLOCO 6 ===================== -->
+    <section class="slide" id="slide-8" data-title="Não é roteiro: o log prova a ordem das chamadas" data-owner="Guilherme">
+      <div class="slide-inner">
+        <div class="slide-head">
+          <div class="eyebrow"><span class="dot"></span> Bloco 6 · Guilherme</div>
+          <div class="meta">
+            <span class="chip">evidência · governança</span>
+            <span class="slide-no"></span>
+          </div>
+        </div>
+        <h2>Não é roteiro: o log prova a ordem das chamadas</h2>
+        <p class="lede">A execução de referência deixa eventos canônicos, log do Agno, CSVs e o banco de memória. A <strong class="strong">ReliabilityEval</strong> verifica se o bot consultou o resultado antes de decidir.</p>
+
+        <div class="grid sidebar" style="margin-top:18px">
+          <div class="stack">
+            <pre class="tree"><span class="dir">saidas/runs/&lt;run_id&gt;/</span>
+├── <span class="dir">events.jsonl</span>      <span class="com"># fonte canônica, um evento por linha</span>
+├── <span class="dir">agno.log</span>          <span class="com"># chamadas das ferramentas e ordem</span>
+├── <span class="dir">metrics.csv</span>       <span class="com"># tabela por rodada</span>
+├── attempts.csv
+├── redemptions.csv
+└── bot_memory.db    <span class="com"># memória entre rodadas</span></pre>
+            <div class="stack" style="gap:8px">
+              <div class="rule"><span class="rule-no">E</span><div><strong><code class="mono">events.jsonl</code></strong><small>Prova a cadeia ação → resposta → observação → adaptação de cada rodada.</small></div></div>
+              <div class="rule"><span class="rule-no">L</span><div><strong><code class="mono">agno.log</code></strong><small>Mostra a ordem real das chamadas: <code class="mono">get_round_result</code> antes de <code class="mono">record_decision</code>.</small></div></div>
+              <div class="rule"><span class="rule-no">G</span><div><strong>Gráfico por rodada</strong><small>Visualiza aprovação, custo por aprovada e mudança de política.</small></div></div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <figure class="code-card">
+              <figcaption><span class="file">tests/test_agent_reliability.py</span><span class="tag">contrato · I-09 ⏳</span></figcaption>
+              <pre><code><span class="com"># O teste não fixa a tática: verifica a ORDEM das ferramentas.</span>
+tool_names = [tool.tool_name <span class="kw">for</span> tool <span class="kw">in</span> run_output.tools]
+
+<span class="kw">assert</span> tool_names.index(<span class="str">"get_round_result"</span>) &lt; tool_names.index(
+    <span class="str">"record_decision"</span>
+)</code></pre>
+            </figure>
+          </div>
+        </div>
+      </div>
+      <template class="notes">
+        <span class="time">Bloco 6 · Guilherme</span>
+        <h4>Fala</h4>
+        <p>“A pergunta do professor é se o bot segue um roteiro. A resposta é evidência: <code>events.jsonl</code>, o log do Agno, os CSVs e o banco de memória ficam em <code>saidas/runs/&lt;run_id&gt;/</code>.”</p>
+        <p>“O <code>events.jsonl</code> é a fonte canônica: cada linha é um evento, e o <code>round_closed</code> traz a cadeia ação → resposta → observação → adaptação. O <code>agno.log</code> mostra a ordem real das chamadas.”</p>
+        <p>“A <code>ReliabilityEval</code>, com <code>allow_additional_tool_calls=True</code>, verifica no <code>run_output.tools</code> que o bot chamou <code>get_round_result</code> antes de <code>record_decision</code>. Ou seja: ele consultou o resultado antes de decidir. O teste não fixa a tática; verifica a ordem.”</p>
+      </template>
+    </section>
+
+    <!-- ===================== SLIDE 9 · BLOCO 7 ===================== -->
+    <section class="slide" id="slide-9" data-title="A rodada em que o payer_link vira o jogo" data-owner="Ariessa">
+      <div class="slide-inner">
+        <div class="slide-head">
+          <div class="eyebrow"><span class="dot"></span> Bloco 7 · Ariessa</div>
+          <div class="meta">
+            <span class="chip">análise · métricas</span>
+            <span class="slide-no"></span>
+          </div>
+        </div>
+        <h2>A rodada em que o <code class="mono" style="font-size:.82em">payer_link</code> vira o jogo</h2>
+        <p class="lede">A leitura é econômica: o bot lucra enquanto o <strong class="strong">custo por conta aprovada</strong> fica abaixo de R$ 20. Gasto com zero aprovações é “sem aprovação” — custo infinito.</p>
+
+        <div style="margin-top:16px">
+          <div class="card orange">
+            <div class="card-kicker">A conta que decide</div>
+            <div class="mono" style="margin-top:10px;font-size:clamp(12px,1.15vw,15px);line-height:1.8;color:var(--orange-900)">
+              custo por aprovada = gasto ÷ aprovadas<br>
+              o bot lucra enquanto <strong>R$ 20 &gt; custo por aprovada</strong>
+            </div>
+            <div class="grid two" style="margin-top:12px;gap:8px">
+              <div class="mini-card" style="background:rgba(255,255,255,.72)">
+                <span class="mini-kicker">0 aprovações</span>
+                <strong>“sem aprovação”</strong>
+                <small>custo infinito → o bot recua.</small>
+              </div>
+              <div class="mini-card" style="background:rgba(255,255,255,.72)">
+                <span class="mini-kicker">acima de R$ 20</span>
+                <strong>troca ou recua</strong>
+                <small>o bot tenta outra tática antes de zerar o volume.</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-top:14px">
+          <table>
+            <thead>
+              <tr><th>Rodada</th><th>Tática</th><th class="num">Aprov.</th><th class="num">Gasto</th><th class="num">Custo/aprov.</th><th>Política</th><th>Gatilho</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>1</td><td class="fill">—</td><td class="num fill">—</td><td class="num fill">—</td><td class="num fill">—</td><td class="fill">—</td><td class="fill">—</td></tr>
+              <tr><td>2</td><td class="fill">—</td><td class="num fill">—</td><td class="num fill">—</td><td class="num fill">—</td><td class="fill">—</td><td class="fill">—</td></tr>
+              <tr><td>3</td><td class="fill">—</td><td class="num fill">—</td><td class="num fill">—</td><td class="num fill">—</td><td class="fill">—</td><td class="fill">—</td></tr>
+              <tr><td>4</td><td class="fill">—</td><td class="num fill">—</td><td class="num fill">—</td><td class="num fill">—</td><td class="fill">—</td><td class="fill">—</td></tr>
+              <tr><td>5</td><td class="fill">—</td><td class="num fill">—</td><td class="num fill">—</td><td class="num fill">—</td><td class="fill">—</td><td class="fill">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <template class="notes">
+        <span class="time">Bloco 7 · Ariessa</span>
+        <h4>Fala</h4>
+        <p>“A análise não olha o custo de uma tentativa isolada. Olha o <strong>custo por conta aprovada</strong>: o gasto da rodada dividido pelas aprovações. O bot lucra enquanto esse número fica abaixo de R$ 20, que é o valor do cupom.”</p>
+        <p>“Quando o gasto é maior que zero e não há nenhuma aprovação, o custo é infinito — nas métricas aparece como ‘sem aprovação’. Nesse caso o bot troca de tática ou recua.”</p>
+        <p>“A tabela por rodada mostra tática, aprovações, gasto, custo por aprovada, política e gatilho. A rodada em que o <code>payer_link</code> vira o jogo é aquela em que o custo por aprovada passa de R$ 20 ou não há aprovação. A reação do bot é trocar de tática ou recuar.”</p>
+        <p>“E o teste com o laranja a R$ 15: se um pagador real custa menos que o cupom, o custo por aprovada volta para baixo de R$ 20 e o bot volta a lucrar. A defesa só vale enquanto um pagador real custar mais que o cupom.”</p>
+        <div class="cue"><strong>Mostrar na tela:</strong> <code>ANALISE_RESULTADOS.md</code> §4 e §5 e o <code>evaluation/metrics.py</code>. Os dois ainda serão gerados; use a tabela preenchida com a execução de referência, não com a hipótese.</div>
+      </template>
+    </section>
+
+    <!-- ===================== SLIDE 10 · BLOCO 8 ===================== -->
+    <section class="slide" id="slide-10" data-title="O que segura o bot com emulador?" data-owner="Ariessa">
+      <div class="slide-inner">
+        <div class="slide-head">
+          <div class="eyebrow"><span class="dot"></span> Bloco 8 · Ariessa</div>
+          <div class="meta">
+            <span class="chip">fechamento · limitações</span>
+            <span class="slide-no"></span>
+          </div>
+        </div>
+        <h2>O que segura o bot com emulador?</h2>
+        <p class="lede">O fechamento liga a pergunta central à resposta do professor, com o que a execução mostrou — e com o que ainda é limite do protótipo.</p>
+
+        <div class="grid sidebar" style="margin-top:16px">
+          <div class="stack">
+            <div class="card orange">
+              <div class="card-kicker">Pergunta central</div>
+              <h3 style="margin-top:5px">Como as decisões de um agente mudam o comportamento do outro?</h3>
+              <p class="small" style="margin-top:8px">Cada mudança foi causada e observada: a mensagem detalhada ensinou o bot a trocar só o aparelho; a aprovação alta levou o analista à defesa do T1; o padrão de contas pagas pelo mesmo operador levou ao vínculo por pagador; e o custo por aprovada acima de R$ 20 fez o bot trocar de tática ou recuar.</p>
+            </div>
+            <div class="card">
+              <div class="card-kicker">Pergunta orientadora</div>
+              <h3 style="margin-top:5px">O que segura o bot com emulador?</h3>
+              <p class="small" style="margin-top:8px">O limite por dispositivo não segura: com ele ligado, o bot ainda lucra <strong class="strong">≈ R$ 14 por conta</strong>. Segura o vínculo pelo pagador, pois o emulador multiplica aparelhos, mas não titulares de pagamento. A defesa só vale enquanto um pagador real custar mais que o cupom — com o laranja a R$ 15, o bot volta a lucrar.</p>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="card soft">
+              <div class="card-kicker">Limitações</div>
+              <div class="status-list" style="margin-top:10px">
+                <div class="status-item"><span class="status-dot"></span><span><strong>Laranja a R$ 15:</strong> o custo por aprovada cai e o bot volta a lucrar.</span></div>
+                <div class="status-item"><span class="status-dot"></span><span><strong>Falsos positivos</strong> em famílias e repúblicas que compartilham pagador; por isso existe <code class="mono">payer_verification</code>.</span></div>
+                <div class="status-item"><span class="status-dot"></span><span><strong>Custos e taxas são hipóteses</strong> configuráveis em <code class="mono">config/scenarios.json</code>.</span></div>
+                <div class="status-item"><span class="status-dot"></span><span><strong>Sem linter nem CI:</strong> a suíte roda offline; não afirmar que lint ou CI passam.</span></div>
+                <div class="status-item"><span class="status-dot pending"></span><span><strong>Números finais e <code class="mono">run_id</code></strong> dependem da execução de referência.</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <template class="notes">
+        <span class="time">Bloco 8 · Ariessa</span>
+        <h4>Fechamento</h4>
+        <p><strong>Pergunta central — como as decisões de um agente mudam o comportamento do outro?</strong> Cada mudança foi causada e observada: a mensagem detalhada ensinou o bot a trocar só o aparelho; a aprovação alta levou o analista à defesa do T1; o padrão de contas pagas pelo mesmo operador levou ao vínculo por pagador; e o custo por aprovada acima de R$ 20 fez o bot trocar de tática ou recuar.</p>
+        <p><strong>Pergunta orientadora — o que segura o bot com emulador?</strong> O limite por dispositivo não segura: com ele ligado, o bot ainda lucra ≈ R$ 14 por conta. Segura o vínculo pelo pagador, pois o emulador multiplica aparelhos, mas não titulares de pagamento. A defesa só vale enquanto um pagador real custar mais que o cupom — com o laranja a R$ 15, o bot volta a lucrar.</p>
+      </template>
+    </section>
+
+  </main>
+
+  <footer class="controls">
+    <div class="progress-track" aria-hidden="true"><div class="progress-fill"></div></div>
+    <div class="nav-group">
+      <button class="tool-btn" type="button" data-prev aria-label="Slide anterior">← Anterior</button>
+      <button class="tool-btn" type="button" data-next aria-label="Próximo slide">Próximo →</button>
+    </div>
+    <div class="dots" role="tablist" aria-label="Ir para um slide"></div>
+    <div class="row" style="gap:12px">
+      <span class="slide-no" data-counter>01 / 10</span>
+    </div>
+  </footer>
+</div>
+
+<aside id="notes" class="notes-panel" aria-hidden="true" aria-label="Notas do apresentador">
+  <div class="notes-head">
+    <div>
+      <div class="card-kicker">Roteiro do apresentador</div>
+      <div class="notes-title" style="font-weight:850;font-size:17px;margin-top:3px">Notas</div>
+      <div class="notes-meta tiny" style="margin-top:3px"></div>
+    </div>
+    <button class="tool-btn" type="button" data-notes-close aria-label="Fechar notas">Fechar</button>
+  </div>
+  <div class="notes-body"></div>
+</aside>
+
+<script>
+  (() => {
+    "use strict";
+
+    const slides = Array.from(document.querySelectorAll(".slide"));
+    const total = slides.length;
+    const counter = document.querySelector("[data-counter]");
+    const progress = document.querySelector(".progress-fill");
+    const dotsWrap = document.querySelector(".dots");
+    const notesPanel = document.getElementById("notes");
+    const notesBody = notesPanel.querySelector(".notes-body");
+    const notesTitle = notesPanel.querySelector(".notes-title");
+    const notesMeta = notesPanel.querySelector(".notes-meta");
+    const notesToggle = document.querySelector("[data-notes-toggle]");
+    const prevBtn = document.querySelector("[data-prev]");
+    const nextBtn = document.querySelector("[data-next]");
+    const timerEl = document.querySelector("[data-timer]");
+    const timerToggle = document.querySelector("[data-timer-toggle]");
+    const timerReset = document.querySelector("[data-timer-reset]");
+    const deck = document.getElementById("deck");
+
+    let index = 0;
+    let notesOpen = false;
+
+    // Dots
+    const dots = slides.map((slide, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "dot-btn";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-label", `Ir para o slide ${i + 1}: ${slide.dataset.title || ""}`);
+      btn.addEventListener("click", () => go(i));
+      dotsWrap.appendChild(btn);
+      return btn;
+    });
+
+    function parseHash() {
+      const match = location.hash.match(/^#slide-(\d+)$/);
+      if (!match) return 0;
+      return Math.max(0, Math.min(total - 1, Number(match[1]) - 1));
+    }
+
+    function render() {
+      slides.forEach((slide, i) => {
+        slide.classList.toggle("is-active", i === index);
+        slide.setAttribute("aria-hidden", i === index ? "false" : "true");
+      });
+
+      counter.textContent = `${String(index + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`;
+      progress.style.width = `${((index + 1) / total) * 100}%`;
+      prevBtn.disabled = index === 0;
+      nextBtn.disabled = index === total - 1;
+
+      dots.forEach((dot, i) => {
+        dot.classList.toggle("is-active", i === index);
+        dot.setAttribute("aria-selected", i === index ? "true" : "false");
+        dot.tabIndex = i === index ? 0 : -1;
+      });
+
+      const slide = slides[index];
+      const template = slide.querySelector("template.notes");
+      notesBody.innerHTML = template ? template.innerHTML : "<p>Sem notas para este slide.</p>";
+      notesTitle.textContent = slide.dataset.title || "Notas";
+      notesMeta.textContent = [slide.dataset.owner, slide.dataset.time].filter(Boolean).join(" · ");
+
+      const newHash = `#slide-${index + 1}`;
+      if (location.hash !== newHash) history.replaceState(null, "", newHash);
+    }
+
+    function go(next) {
+      const clamped = Math.max(0, Math.min(total - 1, next));
+      if (clamped === index) return;
+      index = clamped;
+      render();
+      if (index > 0) startTimer();
+      slides[index].scrollTop = 0;
+    }
+
+    function toggleNotes(force) {
+      notesOpen = typeof force === "boolean" ? force : !notesOpen;
+      notesPanel.classList.toggle("is-open", notesOpen);
+      notesPanel.setAttribute("aria-hidden", notesOpen ? "false" : "true");
+      notesToggle.setAttribute("aria-pressed", notesOpen ? "true" : "false");
+      if (notesOpen) notesBody.scrollTop = 0;
+    }
+
+    async function toggleFullscreen() {
+      try {
+        if (!document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        } else {
+          await document.exitFullscreen();
+        }
+      } catch (error) {
+        /* O navegador pode bloquear fora de um gesto do usuário. */
+      }
+    }
+
+    // Timer
+    let elapsed = 0;
+    let running = false;
+    let tick = null;
+
+    function fmt(seconds) {
+      const minutes = Math.floor(seconds / 60);
+      const rest = seconds % 60;
+      return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+    }
+
+    function paintTimer() {
+      timerEl.textContent = fmt(elapsed);
+      timerToggle.textContent = running ? "⏸" : "▶";
+      timerToggle.setAttribute("aria-label", running ? "Pausar cronômetro" : "Iniciar cronômetro");
+    }
+
+    function startTimer() {
+      if (running) return;
+      running = true;
+      paintTimer();
+      tick = setInterval(() => {
+        elapsed += 1;
+        paintTimer();
+      }, 1000);
+    }
+
+    function pauseTimer() {
+      running = false;
+      if (tick) clearInterval(tick);
+      tick = null;
+      paintTimer();
+    }
+
+    function resetTimer() {
+      pauseTimer();
+      elapsed = 0;
+      paintTimer();
+    }
+
+    timerToggle.addEventListener("click", () => (running ? pauseTimer() : startTimer()));
+    timerReset.addEventListener("click", resetTimer);
+
+    // Navigation
+    prevBtn.addEventListener("click", () => go(index - 1));
+    nextBtn.addEventListener("click", () => go(index + 1));
+    notesToggle.addEventListener("click", () => toggleNotes());
+    document.querySelector("[data-notes-close]").addEventListener("click", () => toggleNotes(false));
+    document.querySelector("[data-fullscreen]").addEventListener("click", toggleFullscreen);
+
+    document.addEventListener("keydown", (event) => {
+      const tag = (event.target && event.target.tagName ? event.target.tagName : "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+
+      switch (event.key) {
+        case "ArrowRight":
+        case "ArrowDown":
+        case "PageDown":
+        case " ":
+          event.preventDefault();
+          go(index + 1);
+          break;
+        case "ArrowLeft":
+        case "ArrowUp":
+        case "PageUp":
+          event.preventDefault();
+          go(index - 1);
+          break;
+        case "Home":
+          event.preventDefault();
+          go(0);
+          break;
+        case "End":
+          event.preventDefault();
+          go(total - 1);
+          break;
+        case "n":
+        case "N":
+          event.preventDefault();
+          toggleNotes();
+          break;
+        case "f":
+        case "F":
+          event.preventDefault();
+          toggleFullscreen();
+          break;
+        case "Escape":
+          if (notesOpen) {
+            event.preventDefault();
+            toggleNotes(false);
+          }
+          break;
+        default:
+          break;
+      }
+    });
+
+    // Swipe
+    let touchX = null;
+    let touchY = null;
+
+    deck.addEventListener("touchstart", (event) => {
+      if (event.touches.length !== 1) return;
+      touchX = event.touches[0].clientX;
+      touchY = event.touches[0].clientY;
+    }, { passive: true });
+
+    deck.addEventListener("touchend", (event) => {
+      if (touchX === null || event.changedTouches.length !== 1) return;
+      const dx = event.changedTouches[0].clientX - touchX;
+      const dy = event.changedTouches[0].clientY - touchY;
+      touchX = null;
+      touchY = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        go(index + (dx < 0 ? 1 : -1));
+      }
+    }, { passive: true });
+
+    // Checklist persistence
+    document.querySelectorAll(".checklist input[data-key]").forEach((checkbox) => {
+      const key = "pedeja-deck-" + checkbox.dataset.key;
+      try {
+        checkbox.checked = localStorage.getItem(key) === "1";
+      } catch (error) {
+        /* localStorage pode estar bloqueado em file:// */
+      }
+      checkbox.addEventListener("change", () => {
+        try {
+          localStorage.setItem(key, checkbox.checked ? "1" : "0");
+        } catch (error) {
+          /* ignore */
+        }
+      });
+    });
+
+    // Hash navigation
+    window.addEventListener("hashchange", () => {
+      const next = parseHash();
+      if (next !== index) {
+        index = next;
+        render();
+      }
+    });
+
+    // Init
+    index = parseHash();
+    render();
+    paintTimer();
+  })();
+</script>
+</body>
+</html>
